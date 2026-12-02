@@ -6,6 +6,8 @@ VERSION RED: escucha en 0.0.0.0:8081, accesible desde otros PCs de la red de pla
 - Cada fichero se lee una sola vez y se guarda en caché (clave: fecha de modificación + tamaño).
 - /api/files?sig=<firma> responde {"unchanged":true} si la carpeta no ha cambiado.
 - /api/upload?name=<fichero> guarda en la carpeta los CSV/ZIP que se arrastran a la web.
+- Se actualiza solo: si cambias este .py, se reinicia en unos segundos (mismo puerto, sin echar a nadie).
+  El HTML de la app se lee en cada visita, asi que basta con sustituirlo.
 - Con usuarios: login, roles (admin: todo; cliente: solo consulta), panel /admin y registro en ADMIN/registro.csv.
 """
 import io, json, socket, sys, threading, webbrowser, zipfile
@@ -120,8 +122,12 @@ def hash_pw(pw,salt=None):
 def check_pw(u,pw):
     if not u: hash_pw(pw); return False
     return hmac.compare_digest(hash_pw(pw,u['salt'])[1],u['hash'])
+_UM=[0]
 def save_users():
-    with _alock: _save(USERS_F,USERS)
+    with _alock:
+        _save(USERS_F,USERS)
+        try: _UM[0]=USERS_F.stat().st_mtime_ns
+        except OSError: pass
 def save_sess():
     with _alock: _save(SESS_F,SESS)
 
@@ -225,6 +231,7 @@ function hace(seg){if(seg==null)return '';seg=Math.round(seg);if(seg<60)return '
 async function cargar(){try{let r=await fetch('/api/admin/estado',{cache:'no-store'});if(r.status==401||r.status==403){location.href='/entrar';return}ST=await r.json();pintar()}catch(e){document.getElementById('msg').textContent='Sin conexión con el servidor'}}
 async function acc(o,conf){if(conf&&!confirm(conf))return;let r=await fetch('/api/admin/accion',{method:'POST',headers:H,body:JSON.stringify(o)});let j=await r.json();let m=document.getElementById('msg');m.className=j.ok?'okm':'err';m.textContent=j.ok?(j.msg||'Hecho'):j.error;if(j.clave)prompt('Contraseña provisional (cópiala y pásasela al usuario):',j.clave);cargar()}
 function pintar(){const s=ST;
+ if(s.version)document.getElementById('ver').innerHTML=`Servidor en marcha desde <b>${esc(s.version.iniciado)}</b> · programa (paradas_servidor.py) del <b>${esc(s.version.programa)}</b> · app (HTML) del <b>${esc(s.version.app)}</b> · puerto ${s.version.puerto}`;
  document.getElementById('kpis').innerHTML=[[s.usuarios.length,'Usuarios'],[s.conectados.length,'Conectados ahora'],[s.hoy.accesos,'Accesos hoy'],[s.hoy.personas,'Personas hoy'],[s.hoy.subidas,'CSV subidos hoy'],[s.hoy.fallidos,'Intentos fallidos hoy']].map(([v,l])=>`<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
  document.getElementById('con').innerHTML=s.conectados.length?s.conectados.map(c=>`<tr><td><b>${esc(c.nombre)}</b> <span class="muted">${esc(c.usuario)}</span></td><td>${esc(c.ip)}</td><td>${esc(c.desde)}</td><td>${hace(c.visto)}</td><td class="muted" style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.navegador)}</td><td>${c.yo?'<span class="pill">tú</span>':`<button class="bad" onclick="acc({accion:'expulsar',id:'${c.id}'},'¿Cerrar la sesión de ${esc(c.nombre)}?')">Cerrar sesión</button>`}</td></tr>`).join(''):'<tr><td colspan="6" class="muted">Nadie conectado ahora mismo</td></tr>';
  document.getElementById('usr').innerHTML=s.usuarios.map(u=>`<tr><td><b>${esc(u.nombre)}</b><br><span class="muted">${esc(u.usuario)}</span></td>
@@ -245,7 +252,7 @@ function nuevo(f){acc({accion:'crear',usuario:f.usuario.value,nombre:f.nombre.va
 cargar();setInterval(cargar,15000);
 </script>'''
 def admin_page(u):
-    body=topbar(u,'/admin')+'''<div class="wrap"><div class="row" style="margin-bottom:14px"><h1>Panel de administración</h1><span class="sp" style="flex:1"></span><span id="msg"></span></div>
+    body=topbar(u,'/admin')+'''<div class="wrap"><div class="row" style="margin-bottom:14px"><h1>Panel de administración</h1><span class="sp" style="flex:1"></span><span id="msg"></span></div><div class="muted" id="ver" style="margin:-6px 0 14px;font-size:12px"></div>
 <div class="kpis" id="kpis"></div>
 <div class="card"><h2>Conectados ahora</h2><div class="tbl"><table><thead><tr><th>Usuario</th><th>IP</th><th>Entró</th><th>Última actividad</th><th>Navegador</th><th></th></tr></thead><tbody id="con"></tbody></table></div></div>
 <div class="card"><h2>Usuarios</h2><div class="tbl"><table><thead><tr><th>Usuario</th><th>Rol</th><th>Estado</th><th>Último acceso</th><th>Accesos</th><th>CSV subidos</th><th>Creado</th><th></th></tr></thead><tbody id="usr"></tbody></table></div>
@@ -368,7 +375,7 @@ class Handler(BaseHTTPRequestHandler):
             us=[{k:v for k,v in dict(d,usuario=n,online=n in vivos).items() if k not in ('salt','hash')} for n,d in sorted(USERS.items())]
         reg=log_tail(2000)
         rh=[r for r in reg if r['fecha'].startswith(hoy)]
-        return {'ok':True,'usuarios':us,'conectados':sorted(con,key=lambda c:c['visto']),'registro':reg,
+        return {'ok':True,'version':version_info(),'usuarios':us,'conectados':sorted(con,key=lambda c:c['visto']),'registro':reg,
             'hoy':{'accesos':sum(r['evento']=='login_ok' for r in rh),'personas':len({r['usuario'] for r in rh if r['evento']=='login_ok'}),
                    'subidas':sum(r['evento']=='subida' for r in rh),'fallidos':sum(r['evento']=='login_fallido' for r in rh)}}
 
@@ -484,11 +491,61 @@ class Handler(BaseHTTPRequestHandler):
         return {'ok':False,'error':'Acción desconocida'}
     def log_message(self,*args): pass
 
+# ---------------------- actualizacion automatica ----------------------
+import os, py_compile
+SELF=Path(__file__).resolve()
+REINICIO_F=ADMIN_DIR/'.reinicio.json'
+INICIO=_now()
+def _mt(p):
+    try: return p.stat().st_mtime
+    except OSError: return 0
+def version_info():
+    return {'iniciado':_fecha(INICIO),'programa':_fecha(_mt(SELF)),'app':_fecha(_mt(HTML)),'puerto':PORT}
+def vigilar(server):
+    """Cada 3 s: si cambia este .py (p. ej. sincronizado desde OneDrive) se reinicia solo;
+    si alguien edita ADMIN/usuarios.json a mano, se recarga."""
+    base=_mt(SELF); visto=None; fallido=None
+    try: _UM[0]=USERS_F.stat().st_mtime_ns
+    except OSError: pass
+    while True:
+        time.sleep(3)
+        try:
+            um=USERS_F.stat().st_mtime_ns if USERS_F.exists() else 0
+            if um and um!=_UM[0]:
+                time.sleep(2); nuevo=_load(USERS_F,None)
+                if isinstance(nuevo,dict):
+                    with _alock: USERS.clear(); USERS.update(nuevo)
+                    _UM[0]=um; print(_fecha(),'usuarios.json recargado'); log('-','servidor','usuarios_recargados','usuarios.json editado a mano')
+        except Exception as e: print('Aviso usuarios.json:',e)
+        m=_mt(SELF)
+        if m==base or m==fallido: visto=None; continue
+        if visto!=m: visto=m; continue            # esperar a que deje de cambiar (OneDrive copia por partes)
+        try: py_compile.compile(str(SELF),cfile=str(ADMIN_DIR/'.check.pyc'),doraise=True)
+        except Exception as e:
+            fallido=m; print(_fecha(),'ACTUALIZACION NO APLICADA: el nuevo paradas_servidor.py tiene un error. Sigue la version anterior.\n',e)
+            log('-','servidor','actualizacion_fallida',str(e)[:300]); continue
+        print('\n'+_fecha(),'Nueva version de paradas_servidor.py: reiniciando...')
+        log('-','servidor','servidor_actualizado',f'programa del {_fecha(m)}')
+        with _alock:
+            REINICIO_F.write_text(json.dumps({'puerto':PORT,'t':_now()}),encoding='utf-8')
+        save_sess()
+        RESTART[0]=True; server.shutdown(); return
+RESTART=[False]
+
 if __name__=='__main__':
+    reinicio=_load(REINICIO_F,{}) if REINICIO_F.exists() else {}
+    try: REINICIO_F.unlink()
+    except OSError: pass
+    if reinicio and _now()-reinicio.get('t',0)<120 and reinicio.get('puerto') in PUERTOS:
+        PUERTOS=[reinicio['puerto']]+[x for x in PUERTOS if x!=reinicio['puerto']]
     server=None; fallos=[]
     for PORT in PUERTOS:
-        try: server=ThreadingHTTPServer((HOST,PORT),Handler); break
-        except OSError as e: fallos.append(f'{PORT} ({e.strerror or e})')
+        for intento in range(5 if reinicio else 1):       # tras actualizar, el puerto puede tardar un momento en liberarse
+            try: server=ThreadingHTTPServer((HOST,PORT),Handler); break
+            except OSError as e:
+                if intento==(4 if reinicio else 0): fallos.append(f'{PORT} ({e.strerror or e})')
+                else: time.sleep(1)
+        if server: break
     if server is None:
         print('ERROR: Windows no deja abrir ninguno de estos puertos:')
         for f in fallos: print('   ',f)
@@ -508,5 +565,12 @@ if __name__=='__main__':
     print('NO cierres esta ventana: si se cierra, la web deja de funcionar para todos.')
     if not USERS: print('\nPRIMER ARRANQUE: en el navegador de ESTE PC crea el usuario administrador.')
     else: print(f'Usuarios: {len(USERS)} - Panel admin: http://127.0.0.1:{PORT}/admin')
-    if '--no-browser' not in sys.argv: webbrowser.open(f'http://127.0.0.1:{PORT}')
-    server.serve_forever()
+    print('Actualizacion automatica: si sustituyes paradas_servidor.py se reinicia solo; el HTML se usa al momento.')
+    if reinicio: print(_fecha(),'Servidor actualizado y en marcha de nuevo.')
+    elif '--no-browser' not in sys.argv: webbrowser.open(f'http://127.0.0.1:{PORT}')
+    threading.Thread(target=vigilar,args=(server,),daemon=True).start()
+    try: server.serve_forever()
+    except KeyboardInterrupt: pass
+    with _alock: save_sess()
+    server.server_close()
+    sys.exit(3 if RESTART[0] else 0)

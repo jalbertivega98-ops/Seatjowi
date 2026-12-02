@@ -14,6 +14,21 @@ EN EL PC 10.201.221.163
    ABRIR_PUERTO_8081_CORTAFUEGOS_admin.bat.
 4. El PC no puede apagarse, suspenderse ni cerrar sesion. Si se reinicia, repite el paso 2.
 
+ACTUALIZAR SIN TOCAR EL SERVIDOR (por ejemplo editando desde tu PC en OneDrive)
+- ZLT_LEGATO_PARADAS_Aplicacion.html (diseno, app): se usa al momento. Basta con
+  sustituirlo y que los companeros recarguen la pagina (F5).
+- paradas_servidor.py (accesos, login, panel): el servidor lo detecta y se reinicia solo
+  en unos segundos, en el mismo puerto y sin echar a nadie. Si el fichero nuevo tiene un
+  error, NO se aplica y sigue funcionando la version anterior (sale en la ventana negra
+  y en el registro del panel como "actualizacion_fallida").
+- Usuarios y contrasenas: desde el Panel admin, sin reiniciar nada.
+- En el Panel admin, arriba, sale desde cuando esta en marcha y la fecha de cada fichero:
+  asi compruebas que tu cambio ya esta aplicado.
+- NO sustituyas INICIAR_PARADAS.bat con la ventana abierta (ciérrala antes).
+- Si la carpeta esta en OneDrive: clic derecho > "Mantener siempre en este dispositivo".
+- Nunca sustituyas ni borres las carpetas ADMIN y DATOS_PARADAS.
+- Si el servidor se para por un error, la ventana lo vuelve a arrancar a los 15 segundos.
+
 USUARIOS (hay que entrar con usuario y contrasena)
 - VRZYBAB = Administrador: ve todo, sube CSV y tiene el "Panel admin".
 - SCANO04 = Cliente: solo consulta. No ve la zona de subida ni puede subir nada.
