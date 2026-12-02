@@ -1,11 +1,11 @@
-# ---- Nunca subir al repositorio (es PUBLICO) ----
+# ---- Nunca subir al repositorio ----
 # Usuarios, contrasenas (hash) y sesiones abiertas del servidor
 **/ADMIN/
 # Datos de planta (CSV/ZIP de LEGATO)
-ZLT_LEGATO_ALUMINIO_REPORT/DATOS_PARADAS/*
-!ZLT_LEGATO_ALUMINIO_REPORT/DATOS_PARADAS/COLOCA_AQUI_TUS_CSV.txt
+proyecto_*/DATOS_PARADAS/*
+!proyecto_*/DATOS_PARADAS/COLOCA_AQUI_TUS_CSV.txt
 # Python portable (el PC servidor ya tiene Python 3.13 instalado)
-ZLT_LEGATO_ALUMINIO_REPORT/python/
+**/python/
 # Ficheros temporales
 __pycache__/
 *.pyc

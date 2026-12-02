@@ -1,0 +1,51 @@
+﻿ZLT LEGATO MAG - PARADAS  (VERSION SERVIDOR EN RED, puerto 8081)
+
+Es la misma aplicacion de siempre, pero accesible desde otros PCs de la red de planta.
+Companeros: abrid en Chrome/Edge  http://10.201.221.163:8081
+
+EN EL PC 10.201.221.163
+1. Descomprime el ZIP ENTERO en una carpeta fija (no lo abras desde dentro del ZIP).
+2. Ejecuta INICIAR_PARADAS.bat. La ventana negra muestra la direccion. DEJALA ABIERTA
+   (puedes minimizarla): si se cierra, la web deja de funcionar para todos.
+   No hace falta instalar Python: usa el de la carpeta "python" (o el Python313 del PC).
+3. Prueba desde OTRO PC: http://10.201.221.163:8081
+   Si no carga, es el Firewall de Windows (necesita administrador): pide a IT
+   "regla de entrada TCP 8081 en el PC 10.201.221.163" o que ejecuten
+   ABRIR_PUERTO_8081_CORTAFUEGOS_admin.bat.
+4. El PC no puede apagarse, suspenderse ni cerrar sesion. Si se reinicia, repite el paso 2.
+
+USUARIOS (hay que entrar con usuario y contrasena)
+- VRZYBAB = Administrador: ve todo, sube CSV y tiene el "Panel admin".
+- SCANO04 = Cliente: solo consulta. No ve la zona de subida ni puede subir nada.
+- La primera vez cada uno entra con su contrasena provisional y la web le obliga a cambiarla.
+- Panel admin (http://10.201.221.163:8081/admin): crear/borrar usuarios, cambiar rol,
+  desactivar, generar nueva contrasena provisional, ver quien esta conectado y cerrar su
+  sesion, y registro de todos los accesos y subidas (descargable en CSV).
+- Todo se guarda en la carpeta ADMIN (usuarios.json y registro.csv). No la borres:
+  si la borras, la web pide crear de nuevo un administrador desde este PC.
+- Si alguien falla 5 veces la contrasena, esa IP queda bloqueada 10 minutos.
+
+-------------------------------------------------------------------------------
+ZLT LEGATO MAG - PARADAS
+
+USO CON CARPETA (recomendado, guarda todos los dias sin limite)
+1. Descomprime este ZIP en una carpeta permanente (p. ej. el Escritorio).
+2. Ejecuta INICIAR_PARADAS.bat y deja la ventana abierta (lleva su propio Python en la carpeta "python").
+3. Se abre http://127.0.0.1:8081 en el navegador de este PC.
+4. Copia en DATOS_PARADAS los CSV de LEGATO tal cual, o el ZIP entero (o arrastralos a la web: se guardan
+   solos en DATOS_PARADAS). Puedes hacer subcarpetas por dia.
+5. La web comprueba la carpeta cada 30 segundos. "Pausar carpeta" congela los datos.
+
+QUE EXPORTAR DE LEGATO
+- Tabla de Valores PLC -> Historico de Valores: UNA maquina (o portico) por fichero, con sus señales
+  de estado y Produccion Real / OEE.
+- Historico de Alarmas: puede ir todo en un fichero (lleva la maquina en la columna Nodo).
+- Si una maquina tiene datos pero no hay alarmas de ese dia, la web lo avisa arriba.
+
+USO SIN CARPETA
+Abre ZLT_LEGATO_PARADAS_Aplicacion.html con doble clic y arrastra los CSV. Se guardan en el navegador,
+pero solo caben unos 5 MB (mas o menos un dia completo de todas las MAG).
+
+INFORME
+"Generar informe" abre un informe A4 de la seleccion actual: escribe comentarios y pulsa
+"Imprimir / Guardar como PDF".
