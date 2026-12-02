@@ -2,7 +2,7 @@
 
 | Entorno | Dónde vive en GitHub | Dónde se ejecuta | Puerto |
 |---|---|---|---|
-| **Productivo** | rama `main` + etiquetas `prod-AAAA-MM-DD` | PC 10.201.221.163, carpeta de OneDrive | 8081/8082 (el que le deje Windows) |
+| **Productivo** | rama `main` + una rama fija `productivo-AAAA-MM-DD` por cada versión | PC 10.201.221.163, carpeta de OneDrive | 8081/8082 (el que le deje Windows) |
 | **Consolidación** | rama `consolidacion` | Tu PC, carpeta **fuera de OneDrive** (ej. `C:\LEGATO_CONSOLIDACION`) | 8090, `http://127.0.0.1:8090` |
 
 La aplicación está en la carpeta `ZLT_LEGATO_ALUMINIO_REPORT/`.
@@ -21,9 +21,9 @@ Cada entorno tiene sus propias carpetas `ADMIN` y `DATOS_PARADAS`, y nunca se co
 1. Haces el cambio en consolidación (HTML o `.py`) y lo pruebas en `127.0.0.1:8090`.
 2. Lo subes a la rama `consolidacion` en GitHub.
 3. En GitHub: *Pull request* de `consolidacion` → `main`, lo revisas y *Merge*.
-4. Se crea la etiqueta `prod-AAAA-MM-DD` sobre `main` (foto de lo que hay en producción).
+4. Se crea la rama `productivo-AAAA-MM-DD` desde `main` (foto fija de lo que hay en producción; no se toca más).
 5. Copias **solo los ficheros cambiados** (`ZLT_LEGATO_PARADAS_Aplicacion.html`, `paradas_servidor.py`…)
    a la carpeta de producción en OneDrive. Nunca `ADMIN`, `DATOS_PARADAS` ni `INICIAR_*.bat` con la ventana abierta.
 6. Compruebas en el *Panel admin* de producción la fecha del programa y de la app.
 
-**Volver atrás:** descarga la etiqueta `prod-` anterior desde GitHub y copia sus ficheros igual que en el paso 5.
+**Volver atrás:** descarga la rama `productivo-` anterior desde GitHub y copia sus ficheros igual que en el paso 5.
