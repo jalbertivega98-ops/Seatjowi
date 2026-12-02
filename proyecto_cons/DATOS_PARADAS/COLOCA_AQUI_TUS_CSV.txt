@@ -1,0 +1,2 @@
+Copia aqui los CSV de LEGATO (Historico de Valores de cada maquina y Historico de Alarmas).
+Tambien puedes dejar el ZIP tal cual o organizarlos en subcarpetas por dia.
