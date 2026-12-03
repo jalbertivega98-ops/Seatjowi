@@ -178,6 +178,11 @@ def save_sols():
     with _alock: _save(SOL_F,SOLS)
 def valid_idseat(n): return bool(re.fullmatch(r'[a-z0-9]{7}',n or ''))
 def n_pendientes(): return sum(1 for s in SOLS.values() if s.get('estado')=='pendiente')
+# Fondo 3D de las pantallas de acceso (sin datos, solo el modelo). Para añadir otra línea productiva:
+# añade su visor aquí (fichero HTML junto a este .py y el texto del rótulo). Si hay varias, se elige una al azar.
+FONDOS=[('linea','LINEA_MAG_3D.html','Línea MAG · GGH + MGH')]
+FONDO_CSS='''<style>body{display:block!important;background:#141920!important;overflow:hidden}aside,.l3d-bar,.l3d-help,.l3d-worst,.l3d-lab{display:none!important}
+#host{position:fixed!important;inset:0!important;height:100vh!important}.l3d{background:#141920!important}.l3d canvas{cursor:default!important}.l3d[data-tip]::after{display:none!important}</style>'''
 H3D={'linea':('LINEA_MAG_3D.html','Línea MAG 3D'),'specht':('MAG_SPECHT_500_DUO_3D.html','SPECHT 500 DUO 3D')}
 E=html.escape
 
@@ -210,6 +215,13 @@ button:disabled{opacity:.4;cursor:default}
 .ev-login_ok{color:var(--ok)}.ev-login_fallido,.ev-bloqueo,.ev-subida_rechazada,.ev-solicitud_rechazada{color:var(--bad)}.ev-subida,.ev-solicitud_acceso{color:var(--gold2)}.ev-correo_enviado{color:var(--ok)}.ev-correo_fallido{color:var(--warn)}.ev-solicitud_aprobada{color:var(--ok)}
 /* acceso */
 .auth{min-height:100vh;display:grid;place-items:center;padding:40px 16px;background:radial-gradient(1000px 500px at 50% -10%,#2a2219 0%,transparent 60%),var(--bg)}
+.fondo3d{position:fixed;left:0;top:0;bottom:0;width:58vw;z-index:0;pointer-events:none;opacity:.42;
+ -webkit-mask-image:linear-gradient(90deg,#000 0%,#000 55%,transparent 100%);mask-image:linear-gradient(90deg,#000 0%,#000 55%,transparent 100%)}
+.fondo3d iframe{width:100%;height:100%;border:0;display:block;background:transparent}
+.fondo-cap{position:fixed;left:24px;bottom:20px;z-index:1;pointer-events:none;font-size:10px;letter-spacing:1.6px;text-transform:uppercase;color:var(--muted);display:flex;flex-direction:column;gap:2px}
+.fondo-cap b{color:var(--gold2);font-weight:600}
+.auth.con3d{justify-items:end;padding-right:max(16px,8vw)}.auth .authbox{position:relative;z-index:2}
+@media(max-width:1000px){.fondo3d,.fondo-cap{display:none}.auth.con3d{justify-items:center;padding-right:16px}}
 .authbox{width:100%;max-width:420px;display:flex;flex-direction:column;gap:18px}.authbox.wide{max-width:560px}
 .authcard{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--gold);border-radius:10px;padding:24px;display:flex;flex-direction:column;gap:14px}
 .authcard h2{margin:0;font-size:15px;letter-spacing:1px;text-transform:uppercase;color:var(--gold2);font-weight:600}
@@ -276,6 +288,11 @@ def ic(k): return f'<svg viewBox="0 0 24 24" aria-hidden="true">{IC[k]}</svg>'
 SECCIONES=[('res','Resumen','res'),('tl','Línea de tiempo','tl'),('par','Paradas y causas','par'),('ala','Alarmas','ala'),('oee','OEE y producción','oee'),('maq','Por máquina','maq')]
 
 def logo_img(h=38): return f'<img src="/logo.png" alt="CUPRA" style="height:{h}px;width:auto">'
+def fondo_html():
+    hay=[(k,t) for k,f,t in FONDOS if (ROOT/f).exists()]
+    if not hay: return ''
+    k,t=secrets.choice(hay)
+    return f'''<div class="fondo3d" aria-hidden="true"><iframe src="/fondo/{k}" tabindex="-1" title=""></iframe></div><div class="fondo-cap" aria-hidden="true"><b>{E(t)}</b><span>{APP_SUB}</span></div>'''
 def brand_auth():
     return f'''<div style="display:flex;align-items:center;gap:14px">{logo_img(56)}<div><h1 style="font-size:24px;letter-spacing:-.4px">ZLT <span style="color:var(--gold)">REPORT</span></h1><div class="muted" style="font-size:12px">{APP_SUB}</div></div></div>'''
 
@@ -322,7 +339,7 @@ def topbar(u,actual=''):   # compatibilidad: páginas sueltas (p. ej. sin permis
 
 def login_page(msg='',user='',siguiente='/'):
     e=f'<div class="err">{E(msg)}</div>' if msg else ''
-    return page('Iniciar sesión',f'''<div class="auth"><div class="authbox">{brand_auth()}
+    return page('Iniciar sesión',f'''{fondo_html()}<div class="auth con3d"><div class="authbox">{brand_auth()}
 <form class="authcard" method="post" action="/entrar"><input type="hidden" name="siguiente" value="{E(siguiente)}">
 <h2>Iniciar sesión</h2><p class="lead">Entra con tu ID SEAT y tu contraseña.</p>
 <div class="field"><label for="usuario">ID SEAT</label><input id="usuario" class="idseat" name="usuario" value="{E(user.upper())}" autofocus autocomplete="username" maxlength="32" placeholder="ABC1234"><small>7 letras o números.</small></div>
@@ -344,9 +361,9 @@ f.addEventListener('submit',function(e){e.preventDefault();var m=document.getEle
 def solicitar_page(msg='',f=None):
     f=f or {}; e=f'<div class="err" id="msg">{E(msg)}</div>' if msg else '<div class="err" id="msg"></div>'
     ops=''.join(f'<option{" selected" if d==f.get("depto") else ""}>{E(d)}</option>' for d in DEPTOS)
-    return page('Solicitar acceso',f'''<div class="auth"><div class="authbox wide" id="caja">{brand_auth()}
+    return page('Solicitar acceso',f'''{fondo_html()}<div class="auth con3d"><div class="authbox wide" id="caja">{brand_auth()}
 <form class="authcard" id="fsol" method="post" action="/solicitar"><h2>Solicitar acceso</h2>
-<p class="lead">Rellena tus datos. Se abrirá Outlook con un correo para el administrador y, cuando lo apruebe, podrás entrar con la contraseña que elijas aquí.</p>
+<p class="lead">Rellena tus datos. Al enviarlos se avisa por correo al administrador y, cuando lo apruebe, podrás entrar con la contraseña que elijas aquí.</p>
 <div class="row2"><div class="field"><label for="idseat">ID SEAT *</label><input id="idseat" class="idseat" name="idseat" maxlength="7" required placeholder="ABC1234" autocomplete="off" value="{E((f.get('idseat') or '').upper())}"><small>7 letras o números.</small></div>
 <div class="field"><label for="nombre">Nombre y apellidos *</label><input id="nombre" name="nombre" required maxlength="60" value="{E(f.get('nombre') or '')}"></div></div>
 <div class="field"><label for="depto">Departamento *</label><select id="depto" name="depto">{ops}</select></div>
@@ -558,6 +575,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         url=urlsplit(self.path); p=url.path
         if p=='/logo.png': return self.send(LOGO_PNG,'image/png')
+        if p.startswith('/fondo/'):
+            f=next((f for k,f,t in FONDOS if k==p[7:]),None)
+            if not f or not (ROOT/f).exists(): return self.send_error(404)
+            raw=(ROOT/f).read_text(encoding='utf-8'); i=raw.find('</head>')
+            return self.send((raw[:i]+FONDO_CSS+raw[i:] if i>=0 else FONDO_CSS+raw).encode('utf-8'),'text/html; charset=utf-8')
         if not USERS:                                   # primer arranque: crear administrador
             if p=='/primer-arranque' and self.local(): return self.send(setup_page(),'text/html; charset=utf-8')
             if self.local(): return self.go('/primer-arranque')
