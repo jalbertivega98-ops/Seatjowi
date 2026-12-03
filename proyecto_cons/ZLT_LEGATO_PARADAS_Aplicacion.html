@@ -43,6 +43,7 @@ button.gold{background:var(--gold);color:#141920;border-color:var(--gold);font-w
 .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:14px}
 .card h2{margin:0 0 4px;font-size:13px;letter-spacing:1px;text-transform:uppercase;color:var(--gold2);font-weight:600}
 .card .sub{color:var(--muted);font-size:11px;margin-bottom:12px}
+.dgl{margin:6px 0 16px}.dgh{font-size:12px;margin:8px 0 6px;color:var(--ink);font-weight:600}.dgb{display:flex;align-items:center;gap:8px;font-size:12px;margin:3px 0}.dgn{width:300px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dgt{flex:1;height:12px;background:var(--panel2);border-radius:3px;overflow:hidden}.dgt i{display:block;height:100%}.dgb b{width:46px;text-align:right}.dgb em{width:38px;text-align:right;color:var(--muted);font-style:normal}.dgc{margin:0;padding-left:18px;font-size:12.5px;line-height:1.5}.dgeq{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin:12px 0}.dge{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:9px 11px;font-size:12px;line-height:1.6}.dge>b:first-child{color:var(--gold2)}.dgw{color:var(--warn);margin-top:4px}.dgd summary{cursor:pointer;color:var(--gold2);font-size:12px;margin:4px 0}@media(max-width:700px){.dgn{width:150px}}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 @media(max-width:1000px){.grid2{grid-template-columns:1fr}}
 .legend{display:flex;flex-wrap:wrap;gap:12px;font-size:11px;color:var(--muted);margin-bottom:10px}
@@ -350,6 +351,13 @@ function build(){
   let pe=(m.sig.get('PROD')||[]).filter(e=>e[1]!=null),pcs=[];
   for(let i=1;i<pe.length;i++){let v=pe[i][1],pv=pe[i-1][1],d=v>=pv?v-pv:v;for(let k=0;k<d&&k<200;k++)pcs.push(pe[i][0])}
   m.pcs=pcs;m.hasProd=pe.length>0;
+  // Un "false" inicial no puede ser parada si la máquina hizo piezas en ese tramo (p. ej. ALJU MGH con Paro emergencia "false" una sola vez al re-emitir LEGATO): se descarta
+  if(pcs.length){let ch=false;for(let [k,iv] of m.iv)if(iv.length&&iv[0][0]===m.t0&&pcs.some(t=>t>=iv[0][0]&&t<iv[0][1])){iv.shift();ch=true}
+   if(ch){let cuts=new Set([m.t0,m.t1]);for(let k of STOPS.map(s=>s.k))for(let [a,b] of m.iv.get(k)||[]){cuts.add(a);cuts.add(b)}
+    let ts=[...cuts].filter(t=>t>=m.t0&&t<=m.t1).sort((a,b)=>a-b),sg=[];
+    for(let i=0;i<ts.length-1;i++){let a=ts[i],b=ts[i+1],mid=(a+b)/2,st='TRAB';for(let s of STOPS){let iv=m.iv.get(s.k);if(iv&&iv.some(([x,y])=>x<=mid&&mid<y)){st=s.k;break}}
+     if(sg.length&&sg[sg.length-1][2]===st)sg[sg.length-1][1]=b;else sg.push([a,b,st])}
+    m.seg=sg}}
   let missing=STOPS.filter(s=>!m.sig.has(s.k)).map(s=>s.n);
   if(missing.length&&missing.length<STOPS.length)miss.push(`<b>${label(m.id)}</b>: ${missing.join(', ')}`);
  }
@@ -529,6 +537,7 @@ function render(){
   <div class="tile" data-tip="OEE = Disponibilidad × Rendimiento × Calidad (solo MAG; los pórticos no tienen objetivo de piezas)"><div class="k">OEE</div><div class="v" style="color:${oeeCol(OT&&OT.oee)}">${OT?pct1(OT.oee):'-'}</div><div class="s">${OT?`MAG: D ${pct1(OT.D)} × R ${pct1(OT.R)} × C ${pct1(OT.C)}`:'sin piezas de MAG'}</div></div>
  </div>`;
  html+=`<div class="card" id="mapcard"></div>`;
+ html+=diagCard(ms,day,sh,a,b);
  // resumen por máquina
  if(ms.length>1){
   let tr=sts.map(([id,s])=>{let m=DATA.machines.get(id),c=counters(m,day),pz=0,pok=false;for(let x of (sh==='ALL'?['TM','TT','TN']:[sh]))if(c[x].PROD!=null){pz+=c[x].PROD;pok=true}
@@ -579,6 +588,115 @@ function render(){
   Si una señal empieza el export con "false", se asume que estaba activa desde el inicio del turno. Los huecos sin datos entre ficheros cuentan como trabajando, así que conviene exportar días completos.</div>`;
  html+=`<div class="card" id="cmpcard"></div>`;
  $('out').innerHTML=html;renderMap();renderTimeline();renderCompare()}
+
+// ---------- Diagnóstico causa-efecto de la línea ----------
+// Flujo de cada línea: granalladora ALJU → pórtico → MAG → cinta de salida → lavadora Bautermic.
+// Para cada MAG se reparte el tiempo que le falta pieza (Logística entrada) y el que tiene la cinta llena (Logística salida)
+// según qué máquina de la que depende estaba parada en ese momento; las piezas perdidas = minutos / ciclo ideal de la MAG.
+const DG_OWN=['EMERG','FALLO','CIRC','MANUAL','ARRANQ'];   // paradas "propias" (no logística)
+const DG_MARGIN=5*6e4;   // tras volver a arrancar la máquina de la que depende, 5 min hasta que vuelve a llegar / salir pieza
+const DG_CAT=[
+ {k:'m_FALLO',n:'MAG · Fallo instalación',c:'#e5534b'},{k:'m_EMERG',n:'MAG · Paro emergencia',c:'#ff5c8a'},{k:'m_CIRC',n:'MAG · Circuito protección abierto',c:'#f0883e'},
+ {k:'m_MANUAL',n:'MAG · Operación manual',c:'#a371f7'},{k:'m_ARRANQ',n:'MAG · Arranque desconectado',c:'#8b949e'},
+ {k:'s_por',n:'Sin pieza · pórtico parado',c:'#d2a8ff'},{k:'s_alju',n:'Sin pieza · ALJU parada',c:'#cd9b60'},
+ {k:'s_arriba',n:'Sin pieza · el pórtico tampoco tenía pieza',c:'#a8834f'},{k:'s_otros',n:'Sin pieza · pórtico atendiendo otra MAG',c:'#7d6547'},
+ {k:'b_lav',n:'Cinta llena · lavadora Bautermic parada',c:'#58a6ff'},{k:'b_por',n:'Cinta llena · pórtico parado',c:'#b392f0'},
+ {k:'b_lleno',n:'Cinta llena · pórtico lleno',c:'#3d7fc4'},{k:'b_otros',n:'Cinta llena · otros (transfer, operario)',c:'#2f5f8f'},
+ {k:'ritmo',n:'Ritmo y microparadas',c:'#6e7681'}];
+const ivLen=X=>X.reduce((s,[a,b])=>s+b-a,0)/6e4;
+const ivGrow=(X,d)=>union(X.map(([a,b])=>[a,b+d]));
+function ivInter(X,Y){let o=[];for(let [a,b] of X)for(let [c,d] of Y){let x=Math.max(a,c),y=Math.min(b,d);if(y>x)o.push([x,y])}return union(o)}
+function ivMinus(X,Y){let o=[];for(let [a,b] of X){let cur=[[a,b]];for(let [c,d] of Y){let n=[];for(let [x,y] of cur){if(d<=x||c>=y){n.push([x,y]);continue}if(c>x)n.push([x,c]);if(d<y)n.push([d,y])}cur=n}o.push(...cur)}return o}
+function dgSeg(id,keys,a,b){let m=DATA.machines.get(id);return m?union(clip(m.seg,a,b).filter(s=>keys.includes(s[2])).map(s=>[s[0],s[1]])):[]}
+// ritmo real de cada ALJU (piezas por minuto trabajando) con todos los datos cargados: sirve para pasar sus paradas a piezas
+let DG_RATE={data:null,map:new Map()};
+function dgRate(id){if(DG_RATE.data!==DATA){DG_RATE={data:DATA,map:new Map()}}if(DG_RATE.map.has(id))return DG_RATE.map.get(id);
+ // mediana del ritmo de los turnos en que trabajó al menos 4 h (los turnos con huecos o arranques no lo deforman)
+ let m=DATA.machines.get(id),r=null,rs=[];if(m&&m.pcs.length){for(let t=floorShift(m.t0);t<m.t1;t+=8*H){let s=stats(m,t,t+8*H);if(!s||s.work<240)continue;let n=m.pcs.filter(x=>x>=t&&x<t+8*H).length;if(n)rs.push(n/s.work)}
+  rs.sort((p,q)=>p-q);if(rs.length)r=rs[Math.floor(rs.length/2)]}
+ DG_RATE.map.set(id,r);return r}
+function diagLine(L,day,sh,a,b){
+ const has=id=>DATA.machines.has(id),shs=sh==='ALL'?['TM','TT','TN']:[sh];
+ let alju=L+'-ALJU',lav=L+'-LAV',aOwn=has(alju)?dgSeg(alju,DG_OWN,a,b):null,lOwn=has(lav)?dgSeg(lav,DG_OWN,a,b):null;
+ let P=[],mags=[];
+ for(let g of PORTICOS.filter(p=>!p.extra&&p.line===L)){
+  let pid=g.m[0],pOwn=dgSeg(pid,DG_OWN,a,b),pSin=dgSeg(pid,['SINPZ'],a,b),pLl=dgSeg(pid,['CINTA'],a,b);
+  let po={id:pid,name:g.name,has:has(pid),own:ivLen(pOwn),sin:ivLen(pSin),lleno:ivLen(pLl),top:null,mags:[],lost:0};
+  if(po.has){let s=stats(DATA.machines.get(pid),a,b);if(s)po.top=STOPS.filter(z=>DG_OWN.includes(z.k)&&s.by[z.k]).sort((p,q)=>s.by[q.k].min-s.by[p.k].min)[0]||null}
+  P.push(po);
+  for(let id of g.m.slice(1)){let m=DATA.machines.get(id);if(!m)continue;let s=stats(m,a,b),cyc=cycIdeal(id);if(!s||!cyc)continue;
+   let pz=pzOf(m,day,shs);if(pz==null)pz=m.pcs.filter(t=>t>=a&&t<b).length;
+   let r={id,P:pid,pz,obj:s.total/cyc,cyc,min:{}},rest,x;
+   for(let k of DG_OWN)r.min['m_'+k]=(s.by[k]||{}).min||0;
+   const take=(k,Y)=>{x=Y?ivInter(rest,Y):[];r.min[k]=ivLen(x);rest=ivMinus(rest,x)};
+   rest=dgSeg(id,['SINPZ'],a,b);take('s_por',ivGrow(pOwn,DG_MARGIN));take('s_alju',aOwn&&ivGrow(aOwn,DG_MARGIN));take('s_arriba',pSin);r.min.s_otros=ivLen(rest);
+   rest=dgSeg(id,['CINTA'],a,b);take('b_lav',lOwn&&ivGrow(lOwn,DG_MARGIN));take('b_por',ivGrow(pOwn,DG_MARGIN));take('b_lleno',pLl);r.min.b_otros=ivLen(rest);
+   r.pzl={};for(let k in r.min)r.pzl[k]=r.min[k]/cyc;
+   r.pzl.ritmo=Math.max(0,r.obj-r.pz-Object.values(r.pzl).reduce((t,v)=>t+v,0));
+   po.lost+=r.pzl.s_por+r.pzl.b_por;po.mags.push(r);mags.push(r)}}
+ if(!mags.length)return null;
+ let T={pz:0,obj:0,pzl:{},min:{}};for(let r of mags){T.pz+=r.pz;T.obj+=r.obj;for(let k in r.pzl)T.pzl[k]=(T.pzl[k]||0)+r.pzl[k];for(let k in r.min)T.min[k]=(T.min[k]||0)+r.min[k]}
+ let A=null;if(aOwn){let m=DATA.machines.get(alju),s=stats(m,a,b),rate=dgRate(alju);
+  A={id:alju,own:ivLen(aOwn),pz:m.pcs.filter(t=>t>=a&&t<b).length,rate,noHechas:rate?ivLen(aOwn)*rate:null,magMin:T.min.s_alju||0,magPz:T.pzl.s_alju||0,total:s?s.total:0,
+   top:s?STOPS.filter(z=>DG_OWN.includes(z.k)&&s.by[z.k]).sort((p,q)=>s.by[q.k].min-s.by[p.k].min)[0]:null}}
+ let V=null;if(lOwn){let s=stats(DATA.machines.get(lav),a,b),blk=mags.reduce((t,r)=>t+Object.keys(r.min).filter(k=>k[0]==='b').reduce((u,k)=>u+r.min[k],0),0);
+  V={id:lav,own:ivLen(lOwn),magMin:T.min.b_lav||0,magPz:T.pzl.b_lav||0,blk,total:s?s.total:0,top:s?STOPS.filter(z=>DG_OWN.includes(z.k)&&s.by[z.k]).sort((p,q)=>s.by[q.k].min-s.by[p.k].min)[0]:null}}
+ return {L,P,mags,T,A,V,a,b}}
+function diagCard(ms,day,sh,a,b){
+ let lines=['MGH','GGH'].filter(L=>ms.some(id=>id.startsWith(L+'-')));
+ let D=lines.map(L=>diagLine(L,day,sh,a,b)).filter(Boolean);if(!D.length)return '';
+ const pz=x=>x==null?'-':Math.round(x).toLocaleString('es'),pc=(x,t)=>t?Math.round(x/t*100)+'%':'-';
+ let html=`<div class="card dg"><h2>Diagnóstico de la línea</h2><div class="sub">${esDay(day)} · ${sh==='ALL'?'día completo':'turno '+sh} · Qué se ha dejado de producir en las MAG y por culpa de qué máquina. Se calcula sobre el día y turno elegidos arriba; con "Todas" se ven las dos líneas.</div>`;
+ for(let d of D){let T=d.T,gap=Math.max(0,T.obj-T.pz);
+  let cats=DG_CAT.map(c=>({...c,v:T.pzl[c.k]||0,mn:T.min[c.k]})).filter(c=>c.v>=.5).sort((p,q)=>q.v-p.v),mx=Math.max(1,...cats.map(c=>c.v));
+  // agrupado por "culpable"
+  let grp={'Las propias MAG':DG_OWN.reduce((t,k)=>t+(T.pzl['m_'+k]||0),0),'Pórticos':(T.pzl.s_por||0)+(T.pzl.b_por||0),'Granalladora ALJU':T.pzl.s_alju||0,'Lavadora Bautermic':T.pzl.b_lav||0,
+   'Logística (falta / exceso de pieza sin máquina parada)':(T.pzl.s_arriba||0)+(T.pzl.s_otros||0)+(T.pzl.b_lleno||0)+(T.pzl.b_otros||0),'Ritmo y microparadas':T.pzl.ritmo||0};
+  let gs=Object.entries(grp).sort((p,q)=>q[1]-p[1]);
+  html+=`<div class="dgl"><div class="lgrp" style="font-size:13px">LÍNEA ${d.L}</div>
+   <div class="tiles"><div class="tile"><div class="k">Piezas MAG</div><div class="v">${pz(T.pz)}</div><div class="s">objetivo ${pz(T.obj)} (${d.mags.length} MAG con datos)</div></div>
+    <div class="tile"><div class="k">Cumplimiento</div><div class="v" style="color:${oeeCol(T.pz/T.obj)}">${pc(T.pz,T.obj)}</div><div class="s">piezas / objetivo</div></div>
+    <div class="tile"><div class="k">Piezas que faltan</div><div class="v" style="color:var(--bad)">${pz(gap)}</div><div class="s">repartidas abajo por causa</div></div>
+    <div class="tile"><div class="k">Principal culpable</div><div class="v" style="font-size:17px">${gs[0][0]}</div><div class="s">${pz(gs[0][1])} pzs (${pc(gs[0][1],gap)} de lo que falta)</div></div></div>
+   <div class="grid2"><div><h3 class="dgh">¿Dónde se pierden las piezas?</h3>${cats.map(c=>`<div class="dgb" data-tip="${c.n}: ${c.mn!=null?fmtMin(c.mn)+' de MAG parada · ':''}${pz(c.v)} pzs"><span class="dgn">${c.n}</span><span class="dgt"><i style="width:${c.v/mx*100}%;background:${c.c}"></i></span><b>${pz(c.v)}</b><em>${pc(c.v,gap)}</em></div>`).join('')}
+    <div class="sub" style="margin-top:6px">Piezas = minutos de MAG parada ÷ ciclo ideal (MGH 234 s, GGH 274 s). Lo que falta hasta el objetivo y no se explica por paradas es ritmo.</div></div>
+   <div><h3 class="dgh">Por culpable</h3><table>${gs.map(([n,v])=>`<tr><td>${n}</td><td class="r">${pz(v)} pzs</td><td class="r">${pc(v,gap)}</td></tr>`).join('')}</table>
+    <h3 class="dgh" style="margin-top:12px">Conclusión</h3><ul class="dgc">${dgText(d,gs,gap).map(t=>`<li>${t}</li>`).join('')}</ul></div></div>
+   <div class="dgeq">${dgEquip(d)}</div>
+   <details class="dgd"><summary>Detalle por MAG</summary><div class="scroll"><table><tr><th>MAG</th><th>Pórtico</th><th class="r">Piezas</th><th class="r">Objetivo</th><th class="r">Paradas propias</th><th class="r">Sin pieza: pórtico</th><th class="r">Sin pieza: ALJU</th><th class="r">Sin pieza: otros</th><th class="r">Cinta llena: lavadora</th><th class="r">Cinta llena: otros</th><th class="r">Ritmo</th></tr>
+    ${d.mags.map(r=>{let p=r.pzl,own=DG_OWN.reduce((t,k)=>t+p['m_'+k],0);return `<tr><td>${label(r.id)}</td><td>${r.P.split('-P')[1]}</td><td class="r">${r.pz}</td><td class="r">${pz(r.obj)}</td><td class="r">${pz(own)}</td><td class="r">${pz(p.s_por)}</td><td class="r">${pz(p.s_alju)}</td><td class="r">${pz(p.s_arriba+p.s_otros)}</td><td class="r">${pz(p.b_lav)}</td><td class="r">${pz(p.b_por+p.b_lleno+p.b_otros)}</td><td class="r">${pz(p.ritmo)}</td></tr>`}).join('')}</table></div><div class="sub">Valores en piezas perdidas.</div></details></div>`}
+ html+=`<details class="dgd"><summary>Cómo se calcula el diagnóstico</summary><div class="note" style="padding:6px 0">
+  Flujo de cada línea: <b>granalladora ALJU → pórtico → MAG → cinta de salida → lavadora Bautermic</b>. Cada minuto que una MAG no trabaja se pasa a piezas con su ciclo ideal (MGH 8 h / 123 = 234 s, GGH 8 h / 105 = 274 s).<br>
+  <b>Paradas propias de la MAG</b>: fallo, emergencia, circuito de protección, manual y arranque desconectado.<br>
+  <b>Sin pieza</b> (Logística entrada de la MAG) se achaca, por este orden: al <b>pórtico</b> si estaba parado (fallo, emergencia, manual…), a la <b>ALJU</b> si estaba parada, a "el pórtico tampoco tenía pieza" si el pórtico estaba en Logística entrada, y si no, a "pórtico atendiendo otra MAG".<br>
+  <b>Cinta llena</b> (Logística salida de la MAG) se achaca a la <b>lavadora Bautermic</b> si estaba parada, luego al pórtico parado, al pórtico lleno, y si no, a otros.<br>
+  Se cuenta como causa la parada de la otra máquina y los ${DG_MARGIN/6e4} minutos siguientes a que vuelva a arrancar (lo que tarda en volver a llegar o salir pieza).<br>
+  <b>ALJU</b>: "piezas no granalladas" = minutos parada × su ritmo real (mediana de piezas por hora trabajando en los turnos cargados). Si hay pulmón de piezas granalladas, una parada de la ALJU no se nota en las MAG: por eso se muestran las dos cifras.<br>
+  <b>Ritmo y microparadas</b> = objetivo − piezas hechas − piezas perdidas por paradas: la MAG estaba trabajando pero no al ciclo ideal.</div></details></div>`;
+ return html}
+function dgEquip(d){const pz=x=>x==null?'-':Math.round(x).toLocaleString('es');let o=[];
+ if(d.A){let A=d.A,cap=A.rate?A.rate*480:null,objT=d.T.obj/(A.total/480||1);
+  o.push(`<div class="dge"><b>Granalladora ALJU</b><div>Parada propia <b>${fmtMin(A.own)}</b>${A.top?' (sobre todo '+A.top.n.toLowerCase()+')':''}</div><div>Granalladas <b>${pz(A.pz)}</b> pzs · ritmo real ${A.rate?(A.rate*60).toFixed(0)+' pzs/h trabajando':'-'}</div>
+   <div>Piezas no granalladas por sus paradas: <b>${pz(A.noHechas)}</b></div><div>Efecto real en las MAG: <b>${fmtMin(A.magMin)}</b> sin pieza → <b style="color:var(--bad)">${pz(A.magPz)} pzs</b></div>
+   ${cap&&cap<objT*0.98?`<div class="dgw">A su ritmo real (${(A.rate*60).toFixed(0)} pzs/h) la ALJU da para ~${pz(cap)} pzs por turno, menos que el objetivo de las MAG (${pz(objT)}): aunque no pare, limita la línea.</div>`:''}</div>`)}
+ for(let p of d.P){if(!p.has)continue;let ml=p.mags.reduce((t,r)=>t+r.min.s_por+r.min.b_por,0);
+  o.push(`<div class="dge"><b>${p.name}</b> <span class="sub">(${p.mags.map(r=>r.id.split('-')[1]).join(', ')})</span><div>Parada propia <b>${fmtMin(p.own)}</b>${p.top?' (sobre todo '+p.top.n.toLowerCase()+')':''}</div>
+   <div>Sus MAG paradas por él: <b>${fmtMin(ml)}</b> → <b style="color:var(--bad)">${pz(p.lost)} pzs</b></div><div>Pórtico sin pieza ${fmtMin(p.sin)} · pórtico lleno ${fmtMin(p.lleno)}</div></div>`)}
+ if(d.V){let V=d.V;o.push(`<div class="dge"><b>Lavadora Bautermic</b><div>Parada propia <b>${fmtMin(V.own)}</b>${V.top?' (sobre todo '+V.top.n.toLowerCase()+')':''}</div>
+   <div>MAG con cinta llena por la lavadora: <b>${fmtMin(V.magMin)}</b> → <b style="color:var(--bad)">${pz(V.magPz)} pzs</b></div><div>${V.blk?Math.round(V.magMin/V.blk*100):0}% de toda la cinta llena de las MAG fue con la lavadora parada</div></div>`)}
+ return o.join('')}
+function dgText(d,gs,gap){const pz=x=>Math.round(x).toLocaleString('es');let t=[],T=d.T;
+ if(!gap){t.push('La línea ha llegado al objetivo de piezas.');return t}
+ t.push(`Faltan <b>${pz(gap)}</b> piezas para el objetivo (${Math.round(T.pz/T.obj*100)}% de cumplimiento). Lo que más pesa: <b>${gs[0][0]}</b> (${pz(gs[0][1])} pzs)${gs[1]&&gs[1][1]>=1?`, y después <b>${gs[1][0]}</b> (${pz(gs[1][1])} pzs)`:''}.`);
+ let worst=d.mags.map(r=>[r,DG_OWN.reduce((s,k)=>s+r.pzl['m_'+k],0)]).sort((p,q)=>q[1]-p[1])[0];
+ if(worst&&worst[1]>=5){let k=DG_OWN.map(k=>[k,worst[0].min['m_'+k]]).sort((p,q)=>q[1]-p[1])[0];t.push(`La MAG que más pierde por sus propias paradas es <b>${label(worst[0].id)}</b>: ${pz(worst[1])} pzs, sobre todo por ${META.get(k[0]).n.toLowerCase()} (${fmtMin(k[1])}).`)}
+ let wp=d.P.filter(p=>p.has).sort((p,q)=>q.lost-p.lost)[0];if(wp&&wp.lost>=5)t.push(`<b>${wp.name}</b> deja sin trabajar a sus MAG el equivalente a ${pz(wp.lost)} pzs.`);
+ if(d.A){if(d.A.own>=10&&d.A.magPz<Math.max(3,(d.A.noHechas||0)*.15))t.push(`La ALJU estuvo parada ${fmtMin(d.A.own)} pero las MAG apenas lo notaron (${pz(d.A.magPz)} pzs): el pulmón de piezas granalladas aguantó.`);
+  else if(d.A.magPz>=5)t.push(`Las paradas de la ALJU dejaron a las MAG sin pieza: ${pz(d.A.magPz)} pzs perdidas en la línea.`)}
+ if(d.V&&d.V.magPz>=5)t.push(`La lavadora Bautermic estuvo parada ${fmtMin(d.V.own)} y llenó la cinta de las MAG: ${pz(d.V.magPz)} pzs perdidas.`);
+ else if(d.V&&d.V.own>=10)t.push(`La lavadora estuvo parada ${fmtMin(d.V.own)} sin llegar a bloquear las MAG de forma apreciable.`);
+ if((T.pzl.ritmo||0)>gap*.3)t.push(`Una parte grande (${pz(T.pzl.ritmo)} pzs) es ritmo: las MAG trabajaban pero más lento que el ciclo ideal, o con microparadas que LEGATO no registra.`);
+ return t}
 
 // ---------- mapa de la línea (esquema del sinóptico de LEGATO) ----------
 const MAP={metric:'work',view:'3d'};
