@@ -337,7 +337,7 @@ f.addEventListener('submit',function(e){e.preventDefault();var m=document.getEle
  var b=f.querySelector('button');b.disabled=true;
  fetch('/solicitar',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','X-ZLT':'1'},body:new URLSearchParams(new FormData(f)).toString()})
  .then(function(r){return r.json()}).then(function(j){b.disabled=false;if(!j.ok){m.textContent=j.error;return}
-  document.getElementById('caja').innerHTML=j.html;window.scrollTo(0,0);location.href=j.mailto})
+  location.href=j.mailto;document.getElementById('caja').innerHTML=j.html;window.scrollTo(0,0)})
  .catch(function(){b.disabled=false;m.textContent='Sin conexión con el servidor. Inténtalo de nuevo.'})});})();
 </script>'''
 def solicitar_page(msg='',f=None):
@@ -361,12 +361,12 @@ def correo_solicitud(n,s):
     from urllib.parse import quote
     return asunto,cuerpo,f'mailto:{ADMIN_MAIL}?subject={quote(asunto)}&body={quote(cuerpo)}'
 def solicitud_enviada_html(n,s):
-    asunto,cuerpo,mailto=correo_solicitud(n,s)
-    return f'''{brand_auth()}<div class="callout">✓ Solicitud registrada. Se ha abierto Outlook con el correo para el administrador: revisa y pulsa <b>Enviar</b>. Cuando la apruebe podrás entrar con tu ID SEAT y la contraseña que has elegido.</div>
-<div class="authcard"><h2>Correo para el administrador</h2><div class="muted" style="font-size:12px">Para: <b class="mono">{ADMIN_MAIL}</b><br>Asunto: {E(asunto)}</div>
-<div class="mailprev">{E(cuerpo)}</div><a class="btn full" href="{E(mailto)}">Abrir el correo en Outlook</a>
-<p class="muted" style="font-size:11px;margin:0">Si Outlook no se abre, copia este texto en un correo nuevo para {ADMIN_MAIL}. La solicitud ya le aparece al administrador en su panel.</p>
-<a href="/entrar" style="text-align:center;font-size:12px">Volver a iniciar sesión</a></div>'''
+    mailto=correo_solicitud(n,s)[2]
+    return f'''{brand_auth()}<div class="authcard"><h2>Solicitud enviada</h2>
+<p class="lead" style="margin:0">Se ha abierto Outlook con el correo ya escrito para el administrador. Solo tienes que pulsar <b>Enviar</b>.</p>
+<p class="muted" style="font-size:12px;margin:0">Cuando apruebe tu solicitud podrás entrar con tu ID SEAT <b class="mono">{E(n.upper())}</b> y la contraseña que has elegido.</p>
+<p class="muted" style="font-size:11px;margin:0">¿No se ha abierto Outlook? <a href="{E(mailto)}">Ábrelo aquí</a>.</p>
+<a class="btn sec full" href="/entrar">Volver a iniciar sesión</a></div>'''
 
 def setup_page(msg=''):
     e=f'<div class="err">{E(msg)}</div>' if msg else ''
