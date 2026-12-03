@@ -9,7 +9,8 @@ VERSION RED: escucha en 0.0.0.0:8081, accesible desde otros PCs de la red de pla
 - Se actualiza solo: si cambias este .py, se reinicia en unos segundos (mismo puerto, sin echar a nadie).
   El HTML de la app se lee en cada visita, asi que basta con sustituirlo.
 - Con usuarios: login con ID SEAT, roles (admin: todo; cliente: solo consulta), panel /admin y registro en ADMIN/registro.csv.
-- Solicitudes de acceso: /solicitar (sin sesión) -> ADMIN/solicitudes.json + correo de Outlook (mailto) -> el admin aprueba en /admin.
+- Solicitudes de acceso: /solicitar (sin sesión) -> ADMIN/solicitudes.json + aviso por correo enviado solo con el Outlook
+  de este PC (si falla, se abre el Outlook de quien lo pide con el correo escrito) -> el admin aprueba en /admin.
 - Menú lateral con las secciones de la app, Mi cuenta, Cambiar contraseña y Cerrar sesión (se inyecta al servir el HTML).
 """
 import io, json, socket, sys, threading, webbrowser, zipfile
@@ -94,7 +95,7 @@ def collect(known_sig=None):
 #   ADMIN/usuarios.json   usuarios (contraseñas cifradas con PBKDF2, nunca en claro)
 #   ADMIN/sesiones.json   sesiones abiertas (para no echar a todos al reiniciar)
 #   ADMIN/registro.csv    registro de accesos, subidas y cambios (se abre con Excel)
-import csv, hashlib, hmac, html, re, secrets, time
+import csv, hashlib, hmac, html, os, re, secrets, subprocess, time
 from datetime import datetime
 from http.cookies import SimpleCookie
 
@@ -206,7 +207,7 @@ button:disabled{opacity:.4;cursor:default}
 .muted{color:var(--muted)}.err{color:var(--bad);margin:4px 0}.okm{color:var(--ok);margin:4px 0}
 .mono{font-family:Consolas,'Courier New',monospace;letter-spacing:1px}
 .cmt{max-width:340px;color:#dcc8b0;font-style:italic}
-.ev-login_ok{color:var(--ok)}.ev-login_fallido,.ev-bloqueo,.ev-subida_rechazada,.ev-solicitud_rechazada{color:var(--bad)}.ev-subida,.ev-solicitud_acceso{color:var(--gold2)}.ev-solicitud_aprobada{color:var(--ok)}
+.ev-login_ok{color:var(--ok)}.ev-login_fallido,.ev-bloqueo,.ev-subida_rechazada,.ev-solicitud_rechazada{color:var(--bad)}.ev-subida,.ev-solicitud_acceso{color:var(--gold2)}.ev-correo_enviado{color:var(--ok)}.ev-correo_fallido{color:var(--warn)}.ev-solicitud_aprobada{color:var(--ok)}
 /* acceso */
 .auth{min-height:100vh;display:grid;place-items:center;padding:40px 16px;background:radial-gradient(1000px 500px at 50% -10%,#2a2219 0%,transparent 60%),var(--bg)}
 .authbox{width:100%;max-width:420px;display:flex;flex-direction:column;gap:18px}.authbox.wide{max-width:560px}
@@ -334,11 +335,11 @@ SOL_JS=r'''<script>
 id.addEventListener('input',function(){id.value=id.value.toUpperCase().replace(/[^A-Z0-9]/g,'')});
 f.addEventListener('submit',function(e){e.preventDefault();var m=document.getElementById('msg');m.textContent='';
  if(!/^[A-Z0-9]{7}$/.test(id.value)){m.textContent='El ID SEAT tiene 7 letras o números, sin espacios.';id.focus();return}
- var b=f.querySelector('button');b.disabled=true;
+ var b=f.querySelector('button');b.disabled=true;b.textContent='Enviando…';
  fetch('/solicitar',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','X-ZLT':'1'},body:new URLSearchParams(new FormData(f)).toString()})
- .then(function(r){return r.json()}).then(function(j){b.disabled=false;if(!j.ok){m.textContent=j.error;return}
-  location.href=j.mailto;document.getElementById('caja').innerHTML=j.html;window.scrollTo(0,0)})
- .catch(function(){b.disabled=false;m.textContent='Sin conexión con el servidor. Inténtalo de nuevo.'})});})();
+ .then(function(r){return r.json()}).then(function(j){b.disabled=false;b.textContent='Solicitar acceso y notificar por correo electrónico';if(!j.ok){m.textContent=j.error;return}
+  if(j.mailto)location.href=j.mailto;document.getElementById('caja').innerHTML=j.html;window.scrollTo(0,0)})
+ .catch(function(){b.disabled=false;b.textContent='Solicitar acceso y notificar por correo electrónico';m.textContent='Sin conexión con el servidor. Inténtalo de nuevo.'})});})();
 </script>'''
 def solicitar_page(msg='',f=None):
     f=f or {}; e=f'<div class="err" id="msg">{E(msg)}</div>' if msg else '<div class="err" id="msg"></div>'
@@ -352,7 +353,7 @@ def solicitar_page(msg='',f=None):
 <div class="row2"><div class="field"><label for="clave">Contraseña *</label><input id="clave" name="clave" type="password" required minlength="6" autocomplete="new-password"><small>Mínimo 6 caracteres.</small></div>
 <div class="field"><label for="clave2">Repite la contraseña *</label><input id="clave2" name="clave2" type="password" required minlength="6" autocomplete="new-password"></div></div>
 <div class="field"><label for="comentario">Comentario (opcional)</label><textarea id="comentario" name="comentario" maxlength="500" placeholder="Añade un comentario si lo ves necesario">{E(f.get('comentario') or '')}</textarea></div>
-{e}<button class="full">Solicitar acceso</button><a href="/entrar" style="text-align:center;font-size:12px">Ya tengo cuenta, iniciar sesión</a></form></div></div>''',SOL_JS)
+{e}<button class="full">Solicitar acceso y notificar por correo electrónico</button><a href="/entrar" style="text-align:center;font-size:12px">Ya tengo cuenta, iniciar sesión</a></form></div></div>''',SOL_JS)
 
 def correo_solicitud(n,s):
     asunto=f'Solicitud de acceso {APP_NOMBRE} · {n.upper()} · {s["nombre"]}'
@@ -360,12 +361,30 @@ def correo_solicitud(n,s):
             f'Departamento: {s["depto"]}\nFecha: {s["fecha"][:16]}\n\nComentario:\n{s["comentario"] or "(sin comentario)"}\n\nMuchísimas gracias,\n{s["nombre"]}')
     from urllib.parse import quote
     return asunto,cuerpo,f'mailto:{ADMIN_MAIL}?subject={quote(asunto)}&body={quote(cuerpo)}'
-def solicitud_enviada_html(n,s):
+def enviar_outlook(asunto,cuerpo):
+    """Envía el aviso con el Outlook de este PC (el del servidor), sin que lo vea quien pide acceso.
+    Usa PowerShell + Outlook de Windows; no hace falta instalar nada. Devuelve (ok, detalle)."""
+    if os.name!='nt': return False,'no es Windows'
+    f=ADMIN_DIR/f'.correo_{secrets.token_hex(6)}.json'
+    try:
+        f.write_text(json.dumps({'to':ADMIN_MAIL,'subject':asunto,'body':cuerpo},ensure_ascii=False),encoding='utf-8')
+        ps=("$ErrorActionPreference='Stop';$d=Get-Content -Raw -Encoding UTF8 -LiteralPath '"+str(f).replace("'","''")+"'|ConvertFrom-Json;"
+            "$o=New-Object -ComObject Outlook.Application;$m=$o.CreateItem(0);$m.To=$d.to;$m.Subject=$d.subject;$m.Body=$d.body;$m.Send();'OK'")
+        r=subprocess.run(['powershell','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-Command',ps],capture_output=True,text=True,timeout=40,
+                         creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        out=(r.stdout or '').strip()
+        if r.returncode==0 and out.endswith('OK'): return True,''
+        return False,((r.stderr or out or f'código {r.returncode}').strip().splitlines() or [''])[0][:250]
+    except Exception as e: return False,str(e)[:250]
+    finally:
+        try: f.unlink()
+        except OSError: pass
+def solicitud_enviada_html(n,s,auto=True):
     mailto=correo_solicitud(n,s)[2]
-    return f'''{brand_auth()}<div class="authcard"><h2>Solicitud enviada</h2>
-<p class="lead" style="margin:0">Se ha abierto Outlook con el correo ya escrito para el administrador. Solo tienes que pulsar <b>Enviar</b>.</p>
-<p class="muted" style="font-size:12px;margin:0">Cuando apruebe tu solicitud podrás entrar con tu ID SEAT <b class="mono">{E(n.upper())}</b> y la contraseña que has elegido.</p>
-<p class="muted" style="font-size:11px;margin:0">¿No se ha abierto Outlook? <a href="{E(mailto)}">Ábrelo aquí</a>.</p>
+    aviso=('<p class="lead" style="margin:0">Tu solicitud ha llegado al administrador. No tienes que hacer nada más.</p>' if auto else
+           f'<p class="lead" style="margin:0">Se ha abierto Outlook con el correo ya escrito para el administrador. Solo tienes que pulsar <b>Enviar</b>.</p><p class="muted" style="font-size:11px;margin:0">¿No se ha abierto Outlook? <a href="{E(mailto)}">Ábrelo aquí</a>.</p>')
+    return f'''{brand_auth()}<div class="authcard"><h2>Solicitud enviada</h2>{aviso}
+<p class="muted" style="font-size:12px;margin:0">Cuando la apruebe podrás entrar con tu ID SEAT <b class="mono">{E(n.upper())}</b> y la contraseña que has elegido.</p>
 <a class="btn sec full" href="/entrar">Volver a iniciar sesión</a></div>'''
 
 def setup_page(msg=''):
@@ -676,8 +695,11 @@ class Handler(BaseHTTPRequestHandler):
             SOLS[n]={'nombre':nombre,'depto':dep,'comentario':com,'fecha':_fecha(),'ip':ip,'salt':salt,'hash':h,'estado':'pendiente'}
             s=dict(SOLS[n])
         save_sols(); log(n,ip,'solicitud_acceso',f'{nombre} · {dep}'+(' · con comentario' if com else ''))
-        if aj: return self.js({'ok':True,'mailto':correo_solicitud(n,s)[2],'html':solicitud_enviada_html(n,s)})
-        return self.send(page('Solicitud enviada','<div class="auth"><div class="authbox wide">'+solicitud_enviada_html(n,s)+'</div></div>'),'text/html; charset=utf-8')
+        asunto,cuerpo,mailto=correo_solicitud(n,s)
+        ok,det=enviar_outlook(asunto,cuerpo)
+        log(n,ip,'correo_enviado' if ok else 'correo_fallido',f'aviso a {ADMIN_MAIL}'+('' if ok else f': {det}'))
+        if aj: return self.js({'ok':True,'mailto':None if ok else mailto,'html':solicitud_enviada_html(n,s,ok)})
+        return self.send(page('Solicitud enviada','<div class="auth"><div class="authbox wide">'+solicitud_enviada_html(n,s,ok)+'</div></div>'),'text/html; charset=utf-8')
 
     def upload(self,u):
         # Ficheros arrastrados a la web: se guardan en DATOS_PARADAS (solo .csv y .zip, sin rutas)
