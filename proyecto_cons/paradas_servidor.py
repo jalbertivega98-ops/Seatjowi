@@ -278,7 +278,7 @@ document.addEventListener('click',function(e){if(document.body.classList.contain
 document.addEventListener('keydown',function(e){if(e.key==='Escape'){var d=document.querySelector('.z-user[open]');if(d)d.removeAttribute('open')}});})();
 </script>'''
 
-IC={'res':'<path d="M3 13h4v8H3zM10 8h4v13h-4zM17 3h4v18h-4z"/>','tl':'<path d="M3 6h10M3 12h16M3 18h7"/>',
+IC={'dg':'<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5M8 11h6M11 8v6"/>','res':'<path d="M3 13h4v8H3zM10 8h4v13h-4zM17 3h4v18h-4z"/>','tl':'<path d="M3 6h10M3 12h16M3 18h7"/>',
  'par':'<circle cx="12" cy="12" r="9"/><path d="M9 9v6M15 9v6"/>','ala':'<path d="M12 3 2 20h20zM12 10v4M12 17h.01"/>',
  'oee':'<path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 18l4-6"/>','maq':'<rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8M12 16v4"/>',
  'map':'<path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/>','cube':'<path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="M3 7l9 5 9-5M12 12v10"/>',
@@ -304,7 +304,9 @@ def side_html(u,actual):
     def a(k,txt,icon,href,extra='',cls=''):
         return f'<a class="z-nav{" on" if k==actual else ""}{cls}" href="{href}" data-sec="{k}"{extra}>{ic(icon)}{txt}</a>'
     g=[]
-    g.append('<div class="z-g"><h4>Análisis</h4>'+''.join(a(k,t,i,'/#'+k) for k,t,i in SECCIONES)+'</div>')
+    # Diagnóstico de la línea: solo administradores
+    dg=a('dg','Diagnóstico','dg','/#dg') if u['rol']=='admin' else ''
+    g.append('<div class="z-g"><h4>Análisis</h4>'+''.join(a(k,t,i,'/#'+k) for k,t,i in SECCIONES)+dg+'</div>')
     lin=a('map','Mapa de la línea','map','/#map')
     for k,(f,t) in H3D.items():
         if (ROOT/f).exists(): lin+=a('3d'+k,t,'cube','/3d/'+k,' target="_blank" rel="noopener"')
@@ -496,14 +498,14 @@ def admin_page(u):
 # Menú dentro de la app: cada sección muestra solo sus tarjetas (Resumen = todo, como antes).
 APP_JS=r'''<script>
 (function(){
-var SEC={tl:['Línea de tiempo'],par:['Reparto del tiempo','Paradas por causa','Paradas, de más larga'],ala:['Alarmas'],oee:['OEE','Producción','Indicadores de LEGATO'],maq:['Resumen por máquina','Comparar'],map:['Mapa de la línea'],calc:['Cómo se calcula']};
+var SEC={tl:['Línea de tiempo'],par:['Reparto del tiempo','Paradas por causa','Paradas, de más larga'],ala:['Alarmas'],oee:['OEE','Producción','Indicadores de LEGATO'],maq:['Resumen por máquina','Comparar'],map:['Mapa de la línea'],calc:['Cómo se calcula'],dg:['Diagnóstico de la línea']};
 var IDS={tlcard:'tl',mapcard:'map',cmpcard:'maq'};
-var TIT={res:['Análisis','Resumen'],tl:['Análisis','Línea de tiempo'],par:['Análisis','Paradas y causas'],ala:['Análisis','Alarmas'],oee:['Análisis','OEE y producción'],maq:['Análisis','Por máquina'],map:['Línea','Mapa de la línea'],calc:['Datos','Cómo se calcula']};
+var TIT={res:['Análisis','Resumen'],tl:['Análisis','Línea de tiempo'],par:['Análisis','Paradas y causas'],ala:['Análisis','Alarmas'],oee:['Análisis','OEE y producción'],maq:['Análisis','Por máquina'],map:['Línea','Mapa de la línea'],calc:['Datos','Cómo se calcula'],dg:['Análisis','Diagnóstico']};
 function cur(){var h=location.hash.slice(1);return SEC[h]?h:'res'}
 function secOf(c){if(IDS[c.id])return IDS[c.id];var h=c.querySelector('h2');if(!h)return null;var t=h.textContent.trim();for(var k in SEC)if(SEC[k].some(function(p){return t.indexOf(p)===0}))return k;return '?'}
 var pend=0;
 function apply(){pend=0;var k=cur(),out=document.getElementById('out');if(!out)return;
- out.querySelectorAll('.card').forEach(function(c){if(c.parentElement.closest('.card'))return;var s=secOf(c);c.classList.toggle('z-hide',k!=='res'&&s!==null&&s!==k)});
+ out.querySelectorAll('.card').forEach(function(c){if(c.parentElement.closest('.card'))return;var s=secOf(c);c.classList.toggle('z-hide',k!=='res'&&s!==null&&s!==k||k==='res'&&s==='dg')});
  out.querySelectorAll('.grid2').forEach(function(g){var cs=[].filter.call(g.children,function(x){return x.classList.contains('card')});g.classList.toggle('z-hide',cs.length>0&&cs.every(function(x){return x.classList.contains('z-hide')}))});
  document.querySelectorAll('.z-nav[data-sec]').forEach(function(a){a.classList.toggle('on',a.dataset.sec===k)});
  var t=TIT[k],z=document.getElementById('zcrumb');if(z)z.innerHTML=t[0]+' / <b>'+t[1]+'</b>';
@@ -523,7 +525,7 @@ var rb=document.getElementById('report');if(rb)rb.addEventListener('click',funct
 setInterval(function(){post('/api/latido',{visible:document.visibilityState==='visible'})},30000);
 apply();})();
 </script>'''
-CLIENTE_JS='''<style>#drop,#file,#folderToggle,#clear{display:none!important}</style>
+CLIENTE_JS='''<style>#drop,#file,#folderToggle,#clear,.card.dg{display:none!important}</style>
 <script>["dragover","drop"].forEach(t=>window.addEventListener(t,e=>{e.preventDefault();e.stopPropagation()},true));</script>'''
 def app_html(u):
     """La app (HTML) tal cual, con el menú lateral, la barra superior y el nombre nuevo inyectados."""
