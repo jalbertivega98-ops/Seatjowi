@@ -28,6 +28,7 @@ button.gold{background:var(--gold);color:#141920;border-color:var(--gold);font-w
 .files span.fold{border-color:#51453a;color:#dcc8b0}.files span.fold.bad{border-color:#6b4a24;color:var(--warn)}
 .files span{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:2px 9px}
 .warn{background:#3a2a1a;border:1px solid #6b4a24;color:var(--warn);border-radius:6px;padding:8px 12px;margin-bottom:12px;font-size:12px}
+.warn:has(details.cov){background:transparent;border-color:#3a414b;color:var(--muted);padding:5px 10px}details.cov summary{cursor:pointer}details.cov[open] summary{margin-bottom:6px}details.cov div{margin:4px 0;line-height:1.5}
 .empty{color:var(--muted);text-align:center;padding:60px 20px;border:1px dashed var(--line);border-radius:8px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
 .tile{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:11px 13px}
@@ -348,13 +349,20 @@ function build(){
   if(missing.length&&missing.length<STOPS.length)miss.push(`<b>${label(m.id)}</b>: ${missing.join(', ')}`);
  }
  // aviso: máquinas con datos pero sin alarmas cargadas para ese día
- let noFile=[],noAl=[];
- for(let m of M.values())for(let d=dayStart(dayKey(m.t0));d<m.t1;d+=24*H){let x=Math.max(d,m.t0),y=Math.min(d+24*H,m.t1);if(y-x<H)continue;
-  let tag=`<b>${label(m.id)}</b> (${esDay(dayKey(x))})`;
-  if(!spans.some(sp=>sp.a<y&&sp.b>x))noFile.push(tag);else if(!m.alarms.some(al=>al.a<y&&al.b>x))noAl.push(tag)}
- if(noFile.length)warns.push(`⚠ Falta el Histórico de Alarmas: hay datos de estas máquinas pero ningún fichero de alarmas de ese día, así que no se puede saber por qué paran:<br>${noFile.join(' · ')}`);
- if(noAl.length)warns.push(`⚠ Sin alarmas en el fichero de alarmas para: ${noAl.join(' · ')}. Si de verdad no tuvieron alarmas no pasa nada; si no, revisa que estén incluidas en el export de alarmas.`);
- if(miss.length)warns.push(`Señales de estado que no vienen en el export (ese tiempo cuenta como trabajando):<br>${miss.join(' · ')}`);
+ // avisos de cobertura agrupados por máquina y en un solo bloque plegable (antes ocupaban media pantalla)
+ let noFile=new Map(),noAl=new Map();const addD=(mp,id,k)=>{if(!mp.has(id))mp.set(id,[]);mp.get(id).push(k)};
+ for(let m of M.values()){let ts=[...m.sig.values()].flat().map(e=>e[0]);for(let d=dayStart(dayKey(m.t0));d<m.t1;d+=24*H){let x=Math.max(d,m.t0),y=Math.min(d+24*H,m.t1);if(y-x<H||!ts.some(t=>t>=x&&t<y))continue;// solo días con datos de esa máquina
+  if(!spans.some(sp=>sp.a<y&&sp.b>x))addD(noFile,m.id,dayKey(x));else if(!m.alarms.some(al=>al.a<y&&al.b>x))addD(noAl,m.id,dayKey(x))}}
+ // "23, 25, 26/11 y 01/12": días juntos por mes
+ const days=ks=>{ks=[...new Set(ks)].sort();let out=[],a=null,p=null;const dd=k=>k.slice(8)+'/'+k.slice(5,7),nx=k=>dayKey(dayStart(k)+30*H);
+  for(let k of ks){if(p&&nx(p)===k){p=k;continue}if(a)out.push(a===p?dd(a):dd(a)+'→'+dd(p));a=p=k}if(a)out.push(a===p?dd(a):dd(a)+'→'+dd(p));return out.join(', ')};
+ const byM=mp=>MACHS0(mp).map(id=>`<b>${label(id)}</b> ${days(mp.get(id))}`).join(' · ');
+ const MACHS0=mp=>[...mp.keys()].sort((a,b)=>{let i=ORDER.indexOf(a),j=ORDER.indexOf(b);return (i<0?99:i)-(j<0?99:j)||a.localeCompare(b)});
+ let nd=mp=>[...mp.values()].reduce((t,v)=>t+v.length,0),sum=[],det=[];
+ if(noFile.size){sum.push(`${noFile.size} máquina(s) sin fichero de alarmas`);det.push(`<div><b style="color:var(--warn)">Sin fichero de alarmas</b> (no se puede saber por qué paran): ${byM(noFile)}</div>`)}
+ if(noAl.size){sum.push(`${nd(noAl)} día(s) sin ninguna alarma`);det.push(`<div><b>Sin alarmas ese día</b> (normal si no tuvieron; si no, revisa el export): ${byM(noAl)}</div>`)}
+ if(miss.length){sum.push(`${miss.length} máquina(s) con señales que faltan`);det.push(`<div><b>Señales que no vienen en el export</b> (ese tiempo cuenta como trabajando): ${miss.join(' · ')}</div>`)}
+ if(sum.length)warns.push(`<details class="cov"><summary>${noFile.size?'⚠ ':'ⓘ '}Cobertura de datos: ${sum.join(' · ')} <span style="opacity:.7">(ver detalle)</span></summary>${det.join('')}</details>`);
  DATA={machines:M};
 }
 
