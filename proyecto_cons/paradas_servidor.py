@@ -13,6 +13,8 @@ VERSION RED: escucha en 0.0.0.0:8081, accesible desde otros PCs de la red de pla
   de este PC (si falla, se abre el Outlook de quien lo pide con el correo escrito) -> el admin aprueba en /admin.
 - Panel admin: tiempo con la app a la vista por persona (ADMIN/actividad.json) y qué consulta (eventos consulta/informe).
 - Menú lateral con las secciones de la app, Mi cuenta, Cambiar contraseña y Cerrar sesión (se inyecta al servir el HTML).
+- Objetivos de máquinas (piezas por turno de 8 h de MAG, ALJU, pórticos y lavadoras): los fija el admin en la web (/#obj),
+  se guardan en ADMIN/objetivos.json con historial y la app los usa para OEE, Rendimiento y Diagnóstico.
 """
 import io, json, socket, sys, threading, webbrowser, zipfile
 from pathlib import Path
@@ -181,6 +183,40 @@ def save_sols():
     with _alock: _save(SOL_F,SOLS)
 def valid_idseat(n): return bool(re.fullmatch(r'[a-z0-9]{7}',n or ''))
 def n_pendientes(): return sum(1 for s in SOLS.values() if s.get('estado')=='pendiente')
+
+# Objetivos de cada máquina en piezas por turno de 8 h. {"hist":[{desde,valores,por,fecha,nota}], "log":[{fecha,por,desde,cambios,nota}]}
+# hist ordenado por "desde" ("" = todos los días); para cada día vale el último tramo con desde <= día.
+OBJ_F=ADMIN_DIR/'objetivos.json'
+OBJ_ID=re.compile(r'(MGH|GGH)-(\d{4}|P\d{4}|ALJU|LAV)')
+def objetivos(): return _load(OBJ_F,{'hist':[],'log':[]})
+def guardar_objetivos(usuario,o):
+    """Valida y guarda. Devuelve (objetivos, error)."""
+    desde=str(o.get('desde') or '').strip()
+    if desde and not re.fullmatch(r'\d{4}-\d{2}-\d{2}',desde): return None,'Fecha no válida'
+    vals={}
+    for k,v in (o.get('valores') or {}).items():
+        if not OBJ_ID.fullmatch(str(k)): return None,f'Máquina desconocida: {k}'
+        if v is None or v=='': continue
+        try: n=int(round(float(v)))
+        except (TypeError,ValueError): return None,f'{k}: valor no válido'
+        if not 0<=n<=5000: return None,f'{k}: tiene que estar entre 0 y 5000 piezas por turno'
+        vals[k]=n
+    nota=' '.join(str(o.get('nota') or '').split())[:200]
+    with _alock:
+        ob=objetivos(); hist=ob.get('hist') or []
+        antes=(hist[-1].get('valores') if hist else {}) or {}
+        cambios={k:[antes.get(k),vals.get(k)] for k in sorted(set(antes)|set(vals)) if antes.get(k)!=vals.get(k)}
+        if not cambios and (not hist or (hist[-1].get('desde') or '')==desde): return ob,None
+        nuevo={'desde':desde,'valores':vals,'por':usuario,'fecha':_fecha(),'nota':nota}
+        hist=[nuevo] if not desde else [h for h in hist if (h.get('desde') or '')<desde]+[nuevo]
+        log_=(ob.get('log') or [])+[{'fecha':nuevo['fecha'],'por':usuario,'desde':desde,'cambios':cambios,'nota':nota}]
+        ob={'hist':hist,'log':log_[-200:]}
+        _save(OBJ_F,ob)
+    return ob,None
+def obj_js(u):
+    """Objetivos y rol para la app, como <script> (va antes del script de la app)."""
+    j=json.dumps(objetivos(),ensure_ascii=False,separators=(',',':')).replace('</','<\\/')
+    return f'<script>window.ZLT_OBJ={j};window.ZLT_ADMIN={"true" if u["rol"]=="admin" else "false"};</script>'
 # Fondo 3D de las pantallas de acceso (sin datos, solo el modelo). Para añadir otra línea productiva:
 # añade su visor aquí (fichero HTML junto a este .py y el texto del rótulo). Si hay varias, se elige una al azar.
 FONDOS=[('linea','LINEA_MAG_3D.html','Línea MAG · GGH + MGH')]
@@ -215,7 +251,7 @@ button:disabled{opacity:.4;cursor:default}
 .muted{color:var(--muted)}.err{color:var(--bad);margin:4px 0}.okm{color:var(--ok);margin:4px 0}
 .mono{font-family:Consolas,'Courier New',monospace;letter-spacing:1px}
 .cmt{max-width:340px;color:#dcc8b0;font-style:italic}
-.ev-login_ok{color:var(--ok)}.ev-login_fallido,.ev-bloqueo,.ev-subida_rechazada,.ev-solicitud_rechazada{color:var(--bad)}.ev-subida,.ev-solicitud_acceso{color:var(--gold2)}.ev-correo_enviado{color:var(--ok)}.ev-consulta{color:#9fb8cf}.ev-informe{color:var(--gold2)}.ev-correo_fallido{color:var(--warn)}.ev-solicitud_aprobada{color:var(--ok)}
+.ev-login_ok{color:var(--ok)}.ev-login_fallido,.ev-bloqueo,.ev-subida_rechazada,.ev-solicitud_rechazada{color:var(--bad)}.ev-subida,.ev-solicitud_acceso{color:var(--gold2)}.ev-correo_enviado{color:var(--ok)}.ev-consulta{color:#9fb8cf}.ev-informe{color:var(--gold2)}.ev-correo_fallido{color:var(--warn)}.ev-objetivos{color:var(--gold2)}.ev-solicitud_aprobada{color:var(--ok)}
 /* acceso */
 .auth{min-height:100vh;display:grid;place-items:center;padding:40px 16px;background:radial-gradient(1000px 500px at 50% -10%,#2a2219 0%,transparent 60%),var(--bg)}
 .fondo3d{position:fixed;left:0;top:0;bottom:0;width:58vw;z-index:0;pointer-events:none;opacity:.42;
@@ -286,7 +322,7 @@ IC={'dg':'<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5M8 11h6M11 8v6"/>',
  'up':'<path d="M12 16V4M6 10l6-6 6 6M4 20h16"/>','user':'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
  'key':'<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/>','out':'<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11"/>',
  'inbox':'<path d="M3 13h5l2 3h4l2-3h5M3 13l3-8h12l3 8v7H3z"/>','users':'<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5c2.5.6 4 2.5 4 5.5"/>',
- 'log':'<path d="M4 5h16M4 10h16M4 15h10M4 20h7"/>'}
+ 'log':'<path d="M4 5h16M4 10h16M4 15h10M4 20h7"/>','target':'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>'}
 def ic(k): return f'<svg viewBox="0 0 24 24" aria-hidden="true">{IC[k]}</svg>'
 SECCIONES=[('res','Resumen','res'),('tl','Línea de tiempo','tl'),('par','Paradas y causas','par'),('ala','Alarmas','ala'),('oee','OEE y producción','oee'),('maq','Por máquina','maq')]
 
@@ -317,7 +353,7 @@ def side_html(u,actual):
     g.append('<div class="z-g"><h4>Datos</h4>'+dat+'</div>')
     if u['rol']=='admin':
         n=n_pendientes(); badge=f'<span class="z-badge">{n}</span>' if n else ''
-        g.append('<div class="z-g"><h4>Administración</h4>'+a('sol','Solicitudes de acceso'+badge,'inbox','/admin#solicitudes')+a('usr','Usuarios','users','/admin#usuarios')+a('reg','Registro de actividad','log','/admin#registro')+'</div>')
+        g.append('<div class="z-g"><h4>Administración</h4>'+a('obj','Objetivos de máquinas','target','/#obj')+a('sol','Solicitudes de acceso'+badge,'inbox','/admin#solicitudes')+a('usr','Usuarios','users','/admin#usuarios')+a('reg','Registro de actividad','log','/admin#registro')+'</div>')
     g.append('<div class="z-g"><h4>Cuenta</h4>'+a('cta','Mi cuenta','user','/cuenta')+a('clave','Cambiar contraseña','key','/cuenta#clave')+a('salir','Cerrar sesión','out','/salir',cls=' z-out')+'</div>')
     return f'''<nav class="z-side" aria-label="Menú"><a class="z-brand" href="/#res">{logo_img()}<span><b>ZLT <span>REPORT</span></b><small>{APP_SUB}</small></span></a>{"".join(g)}
 <div class="z-sign">POWERED BY <b>JOEL ALBERTI</b><br>ZLT &amp; MONITORING</div></nav>'''
@@ -498,10 +534,10 @@ def admin_page(u):
 # Menú dentro de la app: cada sección muestra solo sus tarjetas (Resumen = todo, como antes).
 APP_JS=r'''<script>
 (function(){
-var SEC={tl:['Línea de tiempo'],par:['Reparto del tiempo','Paradas por causa','Paradas, de más larga'],ala:['Alarmas'],oee:['OEE','Producción','Indicadores de LEGATO'],maq:['Resumen por máquina','Comparar'],map:['Mapa de la línea'],calc:['Cómo se calcula'],dg:['Diagnóstico de la línea']};
+var SEC={tl:['Línea de tiempo'],par:['Reparto del tiempo','Paradas por causa','Paradas, de más larga'],ala:['Alarmas'],oee:['OEE','Producción','Indicadores de LEGATO'],maq:['Resumen por máquina','Comparar'],map:['Mapa de la línea'],calc:['Cómo se calcula'],dg:['Diagnóstico de la línea'],obj:['Objetivos de máquinas']};
 var IDS={tlcard:'tl',mapcard:'map',cmpcard:'maq'};
-var TIT={res:['Análisis','Resumen'],tl:['Análisis','Línea de tiempo'],par:['Análisis','Paradas y causas'],ala:['Análisis','Alarmas'],oee:['Análisis','OEE y producción'],maq:['Análisis','Por máquina'],map:['Línea','Mapa de la línea'],calc:['Datos','Cómo se calcula'],dg:['Análisis','Diagnóstico']};
-function cur(){var h=location.hash.slice(1);return SEC[h]?h:'res'}
+var TIT={res:['Análisis','Resumen'],tl:['Análisis','Línea de tiempo'],par:['Análisis','Paradas y causas'],ala:['Análisis','Alarmas'],oee:['Análisis','OEE y producción'],maq:['Análisis','Por máquina'],map:['Línea','Mapa de la línea'],calc:['Datos','Cómo se calcula'],dg:['Análisis','Diagnóstico'],obj:['Administración','Objetivos de máquinas']};
+function cur(){var h=location.hash.slice(1);return SEC[h]&&(h!=='obj'||window.ZLT_ADMIN)?h:'res'}
 function secOf(c){if(IDS[c.id])return IDS[c.id];var h=c.querySelector('h2');if(!h)return null;var t=h.textContent.trim();for(var k in SEC)if(SEC[k].some(function(p){return t.indexOf(p)===0}))return k;return '?'}
 var pend=0;
 function apply(){pend=0;var k=cur(),out=document.getElementById('out');if(!out)return;
@@ -533,7 +569,7 @@ def app_html(u):
     for a,b in (('<title>MAG Paradas · Control</title>',f'<title>{APP_NOMBRE}</title>'),('<h1>MAG <span>PARADAS</span></h1>','<h1>ZLT <span>REPORT</span></h1>'),
                 ('<p>ZLT LEGATO · GGH + MGH ·',f'<p>{APP_SUB} · GGH + MGH ·'),('<footer>MAG Paradas ·',f'<footer>{APP_NOMBRE} ·')):
         raw=raw.replace(a,b,1)
-    css=SHELL_CSS+'<style>.head .brand img{display:none}</style>'
+    css=SHELL_CSS+'<style>.head .brand img{display:none}</style>'+obj_js(u)
     i=raw.find('</head>'); raw=raw[:i]+css+raw[i:] if i>=0 else css+raw
     i=raw.find('<body'); j=raw.find('>',i)+1 if i>=0 else -1
     if j>0: raw=raw[:i]+'<body class="z-shell">'+side_html(u,'res')+top_html(u,'Análisis','Resumen')+raw[j:]
@@ -621,6 +657,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.go('/cuenta')
         if p=='/api/yo': return self.js({'ok':True,'usuario':u['usuario'],'nombre':u['nombre'],'rol':u['rol']})
         if p=='/cuenta': return self.send(cuenta_page(u,obligatorio=u.get('cambiar_clave')),'text/html; charset=utf-8')
+        if p=='/api/objetivos': return self.js({'ok':True,'obj':objetivos()})
         if p=='/api/files':
             sig=parse_qs(url.query).get('sig',[None])[0]
             try: body=collect(sig)
@@ -742,6 +779,14 @@ class Handler(BaseHTTPRequestHandler):
             log(u['usuario'],ip,'informe' if inf else 'consulta',que)
             return self.js({'ok':True})
         if p=='/api/upload': return self.upload(u)
+        if p=='/api/admin/objetivos':
+            if u['rol']!='admin': return self.js({'ok':False,'error':'Solo administradores'},403)
+            if self.headers.get('X-ZLT')!='1': return self.js({'ok':False,'error':'petición no válida'},400)
+            ob,err=guardar_objetivos(u['usuario'],self.body_json())
+            if err: return self.js({'ok':False,'error':err})
+            ult=(ob.get('log') or [{}])[-1]
+            log(u['usuario'],ip,'objetivos',(('desde '+ult.get('desde')) if ult.get('desde') else 'todos los días')+' · '+', '.join(f"{k} {a if a is not None else 'def'}→{b if b is not None else 'def'}" for k,(a,b) in (ult.get('cambios') or {}).items())[:300])
+            return self.js({'ok':True,'obj':ob})
         if p=='/api/admin/accion':
             if u['rol']!='admin': return self.js({'ok':False,'error':'Solo administradores'},403)
             if self.headers.get('X-ZLT')!='1': return self.js({'ok':False,'error':'petición no válida'},400)
