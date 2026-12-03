@@ -11,6 +11,7 @@ VERSION RED: escucha en 0.0.0.0:8081, accesible desde otros PCs de la red de pla
 - Con usuarios: login con ID SEAT, roles (admin: todo; cliente: solo consulta), panel /admin y registro en ADMIN/registro.csv.
 - Solicitudes de acceso: /solicitar (sin sesión) -> ADMIN/solicitudes.json + aviso por correo enviado solo con el Outlook
   de este PC (si falla, se abre el Outlook de quien lo pide con el correo escrito) -> el admin aprueba en /admin.
+- Panel admin: tiempo con la app a la vista por persona (ADMIN/actividad.json) y qué consulta (eventos consulta/informe).
 - Menú lateral con las secciones de la app, Mi cuenta, Cambiar contraseña y Cerrar sesión (se inyecta al servir el HTML).
 """
 import io, json, socket, sys, threading, webbrowser, zipfile
@@ -116,6 +117,8 @@ def _save(p,obj):
     tmp=p.with_name(p.name+'.tmp'); tmp.write_text(json.dumps(obj,ensure_ascii=False,indent=1),encoding='utf-8'); tmp.replace(p)
 
 USERS=_load(USERS_F,{})
+ACT_F=ADMIN_DIR/'actividad.json'        # tiempo con la app abierta y a la vista: {usuario: {dia: segundos}}
+ACT=_load(ACT_F,{})
 SESS=_load(SESS_F,{})
 FAILS={}                    # ip -> [instantes de intentos fallidos]
 
@@ -198,7 +201,7 @@ a{color:var(--gold2)}h1{font-size:20px;margin:0}
 .kpi.hot{border-color:var(--gold);background:var(--goldbg)}
 table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line2);vertical-align:middle}
 th{color:var(--muted);font-weight:500;font-size:10px;text-transform:uppercase;letter-spacing:.6px;border-bottom:1px solid var(--line);white-space:nowrap}
-.tbl{overflow-x:auto}
+.tbl{overflow-x:auto}td.r,th.r{text-align:right;white-space:nowrap}.tbl button{white-space:nowrap}
 input,select,textarea{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font:inherit}
 input:focus,select:focus,textarea:focus{border-color:var(--gold);outline:none}
 button,.btn{background:var(--gold);color:var(--onGold);border:1px solid var(--gold);border-radius:6px;padding:7px 12px;font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}
@@ -212,7 +215,7 @@ button:disabled{opacity:.4;cursor:default}
 .muted{color:var(--muted)}.err{color:var(--bad);margin:4px 0}.okm{color:var(--ok);margin:4px 0}
 .mono{font-family:Consolas,'Courier New',monospace;letter-spacing:1px}
 .cmt{max-width:340px;color:#dcc8b0;font-style:italic}
-.ev-login_ok{color:var(--ok)}.ev-login_fallido,.ev-bloqueo,.ev-subida_rechazada,.ev-solicitud_rechazada{color:var(--bad)}.ev-subida,.ev-solicitud_acceso{color:var(--gold2)}.ev-correo_enviado{color:var(--ok)}.ev-correo_fallido{color:var(--warn)}.ev-solicitud_aprobada{color:var(--ok)}
+.ev-login_ok{color:var(--ok)}.ev-login_fallido,.ev-bloqueo,.ev-subida_rechazada,.ev-solicitud_rechazada{color:var(--bad)}.ev-subida,.ev-solicitud_acceso{color:var(--gold2)}.ev-correo_enviado{color:var(--ok)}.ev-consulta{color:#9fb8cf}.ev-informe{color:var(--gold2)}.ev-correo_fallido{color:var(--warn)}.ev-solicitud_aprobada{color:var(--ok)}
 /* acceso */
 .auth{min-height:100vh;display:grid;place-items:center;padding:40px 16px;background:radial-gradient(1000px 500px at 50% -10%,#2a2219 0%,transparent 60%),var(--bg)}
 .fondo3d{position:fixed;left:0;top:0;bottom:0;width:58vw;z-index:0;pointer-events:none;opacity:.42;
@@ -432,6 +435,8 @@ ADMIN_JS=r'''<script>
 const H={'Content-Type':'application/json','X-ZLT':'1'};let ST=null;
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const ROL={admin:'Administrador',cliente:'Cliente'};
+function dur(s){s=Math.round(s||0);if(s<60)return s?'<1 min':'—';let m=Math.round(s/60);return m<60?m+' min':Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')+' min'}
+function verReg(u){let f=document.getElementById('fu');if(![...f.options].some(o=>o.value==u))f.innerHTML+=`<option>${esc(u)}</option>`;f.value=u;document.getElementById('fe').value='';filtrar();location.hash='registro';document.getElementById('registro').scrollIntoView()}
 function hace(seg){if(seg==null)return '';seg=Math.round(seg);if(seg<60)return 'hace '+seg+' s';if(seg<3600)return 'hace '+Math.round(seg/60)+' min';return 'hace '+(seg/3600).toFixed(1)+' h'}
 async function cargar(){try{let r=await fetch('/api/admin/estado',{cache:'no-store'});if(r.status==401||r.status==403){location.href='/entrar';return}ST=await r.json();pintar()}catch(e){document.getElementById('msg').textContent='Sin conexión con el servidor'}}
 async function acc(o,conf){if(conf&&!confirm(conf))return;let r=await fetch('/api/admin/accion',{method:'POST',headers:H,body:JSON.stringify(o)});let j=await r.json();let m=document.getElementById('msg');m.className=j.ok?'okm':'err';m.textContent=j.ok?(j.msg||'Hecho'):j.error;if(j.clave)prompt('Contraseña provisional (cópiala y pásasela al usuario):',j.clave);cargar()}
@@ -445,7 +450,9 @@ function pintar(){const s=ST;
  <td><div class="row" style="justify-content:flex-end"><button class="okb" onclick="acc({accion:'aprobar',usuario:'${esc(x.id)}',rol:document.getElementById('rol_${esc(x.id)}').value})">✓ Aprobar</button>
  <button class="bad" onclick="acc({accion:'rechazar',usuario:'${esc(x.id)}'},'¿Rechazar la solicitud de ${esc(x.nombre)}?')">✕ Rechazar</button></div></td></tr>`).join(''):'<tr><td colspan="7" class="muted">No hay solicitudes pendientes.</td></tr>';
  document.getElementById('solr').innerHTML=s.resueltas.length?s.resueltas.map(x=>`<tr><td class="mono">${esc(x.id.toUpperCase())}</td><td>${esc(x.nombre)}</td><td>${esc(x.depto)}</td><td><span class="pill ${x.estado=='aprobada'?'on':'off'}">${x.estado}</span></td><td>${esc(x.rol?ROL[x.rol]:'—')}</td><td>${esc((x.resuelta||'').slice(0,16))}</td><td class="muted">${esc(x.por||'')}</td></tr>`).join(''):'<tr><td colspan="7" class="muted">Ninguna todavía</td></tr>';
- document.getElementById('con').innerHTML=s.conectados.length?s.conectados.map(c=>`<tr><td><b>${esc(c.nombre)}</b> <span class="muted">${esc(c.usuario.toUpperCase())}</span></td><td>${esc(c.ip)}</td><td>${esc(c.desde)}</td><td>${hace(c.visto)}</td><td class="muted" style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.navegador)}</td><td>${c.yo?'<span class="pill">tú</span>':`<button class="bad" onclick="acc({accion:'expulsar',id:'${c.id}'},'¿Cerrar la sesión de ${esc(c.nombre)}?')">Cerrar sesión</button>`}</td></tr>`).join(''):'<tr><td colspan="6" class="muted">Nadie conectado ahora mismo</td></tr>';
+ document.getElementById('con').innerHTML=s.conectados.length?s.conectados.map(c=>`<tr><td><b>${esc(c.nombre)}</b> <span class="muted">${esc(c.usuario.toUpperCase())}</span></td><td>${esc(c.desde.slice(11,16))}</td><td>${dur(c.activo)}</td><td>${esc(c.viendo)||'<span class="muted">—</span>'}</td><td>${hace(c.visto)}</td><td class="muted" title="${esc(c.navegador)}">${esc(c.ip)}</td><td>${c.yo?'<span class="pill">tú</span>':`<button class="bad" onclick="acc({accion:'expulsar',id:'${c.id}'},'¿Cerrar la sesión de ${esc(c.nombre)}?')">Cerrar sesión</button>`}</td></tr>`).join(''):'<tr><td colspan="7" class="muted">Nadie conectado ahora mismo</td></tr>';
+ document.getElementById('usoT').innerHTML=(s.uso||[]).map(x=>`<tr><td><b>${esc(x.nombre)}</b> <span class="muted">${esc(x.usuario.toUpperCase())}</span></td><td class="r">${dur(x.hoy)}</td><td class="r"><b>${dur(x.semana)}</b></td><td class="r">${dur(x.total)}</td><td class="r">${x.dias}</td><td class="r">${x.consultas}</td><td class="r">${x.informes}</td>
+ <td>${x.top.length?esc(x.top.join(', ')):'<span class="muted">—</span>'}</td><td class="muted" style="max-width:320px">${esc(x.ultima)||'—'}</td><td><button class="sec" onclick="verReg('${esc(x.usuario)}')">Ver consultas</button></td></tr>`).join('')||'<tr><td colspan="10" class="muted">Sin datos todavía</td></tr>';
  document.getElementById('usr').innerHTML=s.usuarios.map(u=>`<tr><td><b>${esc(u.nombre)}</b><br><span class="muted mono">${esc(u.usuario.toUpperCase())}</span>${u.depto?`<br><span class="muted">${esc(u.depto)}</span>`:''}</td>
  <td><select onchange="acc({accion:'rol',usuario:'${u.usuario}',rol:this.value})">${Object.keys(ROL).map(r=>`<option value="${r}" ${r==u.rol?'selected':''}>${ROL[r]}</option>`).join('')}</select></td>
  <td>${u.activo?(u.online?'<span class="pill on">conectado</span>':'<span class="pill">activo</span>'):'<span class="pill off">desactivado</span>'}${u.cambiar_clave?' <span class="pill" title="Aún no ha cambiado la contraseña provisional">clave prov.</span>':''}</td>
@@ -472,7 +479,9 @@ def admin_page(u):
 <div class="card" id="solicitudes"><h2>Solicitudes de acceso</h2><div class="sub">Llegan desde la pantalla «Solicitar acceso» (y por correo). Elige el rol y pulsa Aprobar: la persona entra con su ID SEAT y la contraseña que eligió.</div>
 <div class="tbl"><table><thead><tr><th>ID SEAT</th><th>Nombre</th><th>Departamento</th><th>Recibida</th><th>Comentario</th><th>Rol</th><th></th></tr></thead><tbody id="sol"></tbody></table></div>
 <h2 style="margin-top:16px;font-size:11px;color:var(--muted)">Resueltas recientemente</h2><div class="tbl"><table><thead><tr><th>ID SEAT</th><th>Nombre</th><th>Departamento</th><th>Resultado</th><th>Rol</th><th>Fecha</th><th>Por</th></tr></thead><tbody id="solr"></tbody></table></div></div>
-<div class="card"><h2>Conectados ahora</h2><div class="tbl"><table><thead><tr><th>Usuario</th><th>IP</th><th>Entró</th><th>Última actividad</th><th>Navegador</th><th></th></tr></thead><tbody id="con"></tbody></table></div></div>
+<div class="card"><h2>Conectados ahora</h2><div class="tbl"><table><thead><tr><th>Usuario</th><th>Entró</th><th>Tiempo en la app</th><th>Viendo ahora</th><th>Última actividad</th><th>IP</th><th></th></tr></thead><tbody id="con"></tbody></table></div></div>
+<div class="card" id="uso"><h2>Uso por persona</h2><div class="sub">Tiempo con la app abierta y a la vista (la pestaña en segundo plano no cuenta) y qué ha consultado en los últimos 7 días. El detalle de cada consulta está en el Registro de actividad (eventos «consulta» e «informe»).</div>
+<div class="tbl"><table><thead><tr><th>Usuario</th><th class="r">Hoy</th><th class="r">Últimos 7 días</th><th class="r">Total</th><th class="r">Días (7)</th><th class="r">Consultas (7)</th><th class="r">Informes (7)</th><th>Lo más consultado</th><th>Última consulta</th><th></th></tr></thead><tbody id="usoT"></tbody></table></div></div>
 <div class="card" id="usuarios"><h2>Usuarios</h2><div class="tbl"><table><thead><tr><th>Usuario</th><th>Rol</th><th>Estado</th><th>Último acceso</th><th>Accesos</th><th>CSV subidos</th><th>Creado</th><th></th></tr></thead><tbody id="usr"></tbody></table></div>
 <h2 style="margin-top:18px">Nuevo usuario</h2><form class="row" onsubmit="return nuevo(this)"><input name="usuario" placeholder="ID SEAT (p. ej. SCANO04)" required pattern="[a-zA-Z0-9._-]{2,32}">
 <input name="nombre" placeholder="Nombre y apellido"><select name="rol"><option value="cliente">Cliente (solo consulta)</option><option value="admin">Administrador</option></select>
@@ -498,14 +507,21 @@ function apply(){pend=0;var k=cur(),out=document.getElementById('out');if(!out)r
  out.querySelectorAll('.grid2').forEach(function(g){var cs=[].filter.call(g.children,function(x){return x.classList.contains('card')});g.classList.toggle('z-hide',cs.length>0&&cs.every(function(x){return x.classList.contains('z-hide')}))});
  document.querySelectorAll('.z-nav[data-sec]').forEach(function(a){a.classList.toggle('on',a.dataset.sec===k)});
  var t=TIT[k],z=document.getElementById('zcrumb');if(z)z.innerHTML=t[0]+' / <b>'+t[1]+'</b>';
- document.title=t[1]+' · ZLT Report'}
+ document.title=t[1]+' · ZLT Report';if(window.zConsulta)zConsulta()}
 function later(){if(!pend){pend=1;requestAnimationFrame(apply)}}
 var out=document.getElementById('out');if(out)new MutationObserver(later).observe(out,{childList:true,subtree:true});
 window.addEventListener('hashchange',function(){apply();window.scrollTo(0,0);setTimeout(function(){window.dispatchEvent(new Event('resize'))},30)});
 document.querySelectorAll('.z-nav[data-act]').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();document.body.classList.remove('z-open');
  var x=a.dataset.act;if(x==='report'){var r=document.getElementById('report');if(r)r.click()}else if(x==='csv'){var f=document.getElementById('file');if(f)f.click()}})});
+// registro de uso: qué se consulta (sección + día/turno/máquina) y tiempo con la app a la vista
+var ZH={'Content-Type':'application/json','X-ZLT':'1'},lastQ='',qT=0;
+function sel(id){var e=document.getElementById(id);return e&&e.selectedIndex>=0?e.options[e.selectedIndex].text:''}
+function que(){return [TIT[cur()][1],sel('day'),sel('shift'),sel('mach')].filter(Boolean).join(' · ')}
+function post(u,o){return fetch(u,{method:'POST',headers:ZH,body:JSON.stringify(o)}).then(function(r){if(r.status==401)location.href='/entrar';return r}).catch(function(){})}
+window.zConsulta=function(){clearTimeout(qT);qT=setTimeout(function(){if(!sel('day'))return;var q=que();if(q===lastQ)return;lastQ=q;post('/api/consulta',{que:q})},2000)};
+var rb=document.getElementById('report');if(rb)rb.addEventListener('click',function(){post('/api/consulta',{que:que(),informe:1})});
+setInterval(function(){post('/api/latido',{visible:document.visibilityState==='visible'})},30000);
 apply();})();
-setInterval(async()=>{try{let r=await fetch('/api/yo',{cache:'no-store'});if(r.status==401)location.href='/entrar'}catch(e){}},60000);
 </script>'''
 CLIENTE_JS='''<style>#drop,#file,#folderToggle,#clear{display:none!important}</style>
 <script>["dragover","drop"].forEach(t=>window.addEventListener(t,e=>{e.preventDefault();e.stopPropagation()},true));</script>'''
@@ -630,12 +646,25 @@ class Handler(BaseHTTPRequestHandler):
             for tok,s in SESS.items():
                 if t-s['visto']<ONLINE and s['usuario'] in USERS:
                     vivos[s['usuario']]=1
-                    con.append({'id':sid(tok),'usuario':s['usuario'],'nombre':USERS[s['usuario']]['nombre'],'ip':s.get('ip',''),'desde':_fecha(s['creada']),'visto':t-s['visto'],'navegador':s.get('ua',''),'yo':tok==mi_tok})
+                    con.append({'id':sid(tok),'usuario':s['usuario'],'nombre':USERS[s['usuario']]['nombre'],'ip':s.get('ip',''),'desde':_fecha(s['creada']),'visto':t-s['visto'],'navegador':s.get('ua',''),'yo':tok==mi_tok,'activo':round(s.get('activo',0)),'viendo':s.get('viendo','')})
             us=[{k:v for k,v in dict(d,usuario=n,online=n in vivos).items() if k not in ('salt','hash')} for n,d in sorted(USERS.items())]
             sol=[dict({k:v for k,v in d.items() if k not in ('salt','hash')},id=n) for n,d in SOLS.items()]
         reg=log_tail(2000)
         rh=[r for r in reg if r['fecha'].startswith(hoy)]
-        return {'ok':True,'version':version_info(),'usuarios':us,
+        from datetime import timedelta
+        d7=[(datetime.now()-timedelta(days=i)).strftime('%Y-%m-%d') for i in range(7)]; d7m=d7[-1]
+        uso=[]
+        with _alock: act={k:dict(v) for k,v in ACT.items()}
+        for n,d in sorted(USERS.items()):
+            a=act.get(n,{}); cs=[r for r in reg if r['usuario']==n and r['evento'] in ('consulta','informe') and r['fecha'][:10]>=d7m]
+            secs={}
+            for r in cs: k=r['detalle'].split(' · ')[0]; secs[k]=secs.get(k,0)+1
+            top=sorted(secs.items(),key=lambda x:-x[1])[:3]
+            uso.append({'usuario':n,'nombre':d['nombre'],'hoy':a.get(hoy,0),'semana':sum(a.get(x,0) for x in d7),'total':sum(a.values()),
+                'dias':sum(1 for x in d7 if a.get(x)),'consultas':sum(r['evento']=='consulta' for r in cs),'informes':sum(r['evento']=='informe' for r in cs),
+                'top':[f'{k} ({v})' for k,v in top],'ultima':(cs[0]['fecha'][:16]+' · '+cs[0]['detalle']) if cs else ''})
+        uso.sort(key=lambda x:(-x['semana'],x['nombre']))
+        return {'ok':True,'version':version_info(),'usuarios':us,'uso':uso,
             'solicitudes':sorted([x for x in sol if x.get('estado')=='pendiente'],key=lambda x:x.get('fecha',''),reverse=True),
             'resueltas':sorted([x for x in sol if x.get('estado')!='pendiente'],key=lambda x:x.get('resuelta',''),reverse=True)[:10],'conectados':sorted(con,key=lambda c:c['visto']),'registro':reg,
             'hoy':{'accesos':sum(r['evento']=='login_ok' for r in rh),'personas':len({r['usuario'] for r in rh if r['evento']=='login_ok'}),
@@ -690,6 +719,26 @@ class Handler(BaseHTTPRequestHandler):
             if era: return self.go('/')
             return self.send(cuenta_page(dict(u,cambiar_clave=False),'Contraseña cambiada',ok=True),'text/html; charset=utf-8')
         if u.get('cambiar_clave'): return self.js({'ok':False,'error':'Cambia tu contraseña provisional (Mi cuenta)'},403)
+        if p in ('/api/latido','/api/consulta'):
+            if self.headers.get('X-ZLT')!='1': return self.js({'ok':False},400)
+            o=self.body_json(); ahora=_now()
+            with _alock:
+                s=SESS.get(t)
+                if p=='/api/latido':
+                    dt=min(35,max(0,ahora-s.get('hb',ahora-30))); s['hb']=ahora
+                    if o.get('visible'):
+                        s['activo']=s.get('activo',0)+dt
+                        d=ACT.setdefault(u['usuario'],{}); dia=_fecha()[:10]; d[dia]=round(d.get(dia,0)+dt)
+                        try: _save(ACT_F,ACT)
+                        except OSError: pass
+                    return self.js({'ok':True})
+                que=' '.join(str(o.get('que') or '').split())[:160]
+                if not que: return self.js({'ok':False})
+                inf=bool(o.get('informe'))
+                if not inf and s.get('viendo')==que: return self.js({'ok':True})
+                s['viendo']=que
+            log(u['usuario'],ip,'informe' if inf else 'consulta',que)
+            return self.js({'ok':True})
         if p=='/api/upload': return self.upload(u)
         if p=='/api/admin/accion':
             if u['rol']!='admin': return self.js({'ok':False,'error':'Solo administradores'},403)
