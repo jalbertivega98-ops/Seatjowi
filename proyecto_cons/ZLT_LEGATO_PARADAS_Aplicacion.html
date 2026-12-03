@@ -281,8 +281,9 @@ function parseAlarms(f,rows,head){
  let ix=n=>head.findIndex(h=>norm(h)===n),iA=ix('hora inicio'),iB=ix('hora fin'),iN=ix('nodo'),iT=ix('texto');
  let out=[],noMach=0;
  for(let r of rows){let a=parseTs(r[iA]||''),b=parseTs(r[iB]||'');if(!a)continue;
-  let nodo=r[iN]||'',ln=nodo.match(/GGH|MGH/i),dg=nodo.match(/(\d{4})\s*$/);if(!ln||!dg){noMach++;continue}
-  out.push({alarm:true,mach:ln[0].toUpperCase()+(/p[oó]rtico/i.test(nodo)?'-P':'-')+dg[1],a,b:b&&b>a?b:a+1000,text:alarmGroup(r[iT]||'(sin texto)')})}
+  let nodo=r[iN]||'',ln=nodo.match(/GGH|MGH/i),dg=nodo.match(/(\d{4})\s*$/),ex=/granallad/i.test(nodo)?'-ALJU':/lavador|bautermic/i.test(nodo)?'-LAV':null;   // "Mec. Alu - Granalladora MGH", "Mec. Alu - Lavadoras MGH 6878181017"
+  if(!ln||!dg&&!ex){noMach++;continue}
+  out.push({alarm:true,mach:ln[0].toUpperCase()+(ex||(/p[oó]rtico/i.test(nodo)?'-P':'-')+dg[1]),a,b:b&&b>a?b:a+1000,text:alarmGroup(r[iT]||'(sin texto)')})}
  if(noMach)warns.push(`"${f.name}": ${noMach} alarmas sin máquina reconocible en "Nodo".`);
  return out}
 function parseFile(f){
