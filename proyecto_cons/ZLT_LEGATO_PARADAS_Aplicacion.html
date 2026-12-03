@@ -168,22 +168,44 @@ const PORTICOS=[
  {id:'5004',line:'GGH',m:['GGH-1049','GGH-1056','GGH-1055']},
  {id:'5008',line:'MGH',m:['MGH-1041','MGH-1040','MGH-1053','MGH-1054']},
  {id:'5032',line:'MGH',m:['MGH-1057','MGH-1042']}];
+// Granalladoras ALJU (entrada de cada línea) y lavadoras Bautermic (salida): grupos de una sola máquina
+const EXTRAS=[
+ {id:'GALJU',line:'GGH',extra:true,name:'Granalladora ALJU',short:'ALJU',m:['GGH-ALJU']},
+ {id:'GLAV',line:'GGH',extra:true,name:'Lavadora Bautermic',short:'Lavadora',m:['GGH-LAV']},
+ {id:'MALJU',line:'MGH',extra:true,name:'Granalladora ALJU',short:'ALJU',m:['MGH-ALJU']},
+ {id:'MLAV',line:'MGH',extra:true,name:'Lavadora Bautermic',short:'Lavadora',m:['MGH-LAV']}];
+// Señales de estado sin nombre de máquina (solo ID de LEGATO): bloque de IDs consecutivos de cada máquina.
+// Sirve para leer un Histórico de Valores con todas las máquinas en un solo CSV. Sacado de los exports por máquina (28/10 y 03/12).
+const ID_BLOCKS=[
+ [6225603,6225610,'MGH-ALJU'],[6225622,6225629,'GGH-ALJU'],[13749552,13749559,'GGH-LAV'],[13749578,13749585,'MGH-LAV'],
+ [14434106,14434113,'GGH-1051'],[14434138,14434145,'GGH-1045'],[14434170,14434177,'MGH-1054'],[14434203,14434210,'MGH-1053'],
+ [14434235,14434242,'MGH-1041'],[14434267,14434275,'GGH-1046'],[14434300,14434307,'GGH-1050'],[14434333,14434341,'MGH-1040'],
+ [15416723,15416730,'GGH-1055'],[15417150,15417156,'GGH-1056'],[15417723,15417729,'MGH-1057'],[17758449,17758456,'GGH-P5004'],
+ [17758481,17758488,'GGH-P5031'],[17758513,17758520,'MGH-P5032'],[17758545,17758552,'MGH-P5008'],[17985379,17985386,'MGH-1042'],
+ [18155660,18155667,'GGH-1049']];
+const machOfId=id=>{id=+id;let b=ID_BLOCKS.find(([x,y])=>id>=x-3&&id<=y+3);return b?b[2]:null};
 const PORTICO_OF=new Map(PORTICOS.flatMap(p=>p.m.map(m=>[m,p])));
 // Cada pórtico tiene también sus propias señales en LEGATO (p. ej. MGH_PORTICO5008): id 'MGH-P5008', va primero en su grupo
-for(let p of PORTICOS){p.m.unshift(p.line+'-P'+p.id);PORTICO_OF.set(p.line+'-P'+p.id,p)}
+for(let p of PORTICOS){p.m.unshift(p.line+'-P'+p.id);PORTICO_OF.set(p.line+'-P'+p.id,p);p.name='Pórtico '+p.id;p.short='P'+p.id}
+// orden de cada línea: ALJU → pórticos con sus MAG → lavadora
+for(let l of ['MGH','GGH']){let i=PORTICOS.findIndex(p=>p.line===l),j=PORTICOS.map(p=>p.line).lastIndexOf(l);
+ PORTICOS.splice(j+1,0,EXTRAS.find(e=>e.line===l&&e.short==='Lavadora'));PORTICOS.splice(i,0,EXTRAS.find(e=>e.line===l&&e.short==='ALJU'))}
+for(let e of EXTRAS)PORTICO_OF.set(e.m[0],e);
 const ORDER=PORTICOS.flatMap(p=>p.m);
-const label=id=>id.includes('-P')?id.split('-')[0]+' Pórtico '+id.split('-P')[1]:id.replace('-',' MAG ');
+const isMag=id=>/-\d{4}$/.test(id);
+const shortName=id=>id.includes('-P')?'Pórtico '+id.split('-P')[1]:id.endsWith('-ALJU')?'ALJU':id.endsWith('-LAV')?'Lavadora':'MAG '+id.split('-')[1];
+const label=id=>id.includes('-P')?id.split('-')[0]+' Pórtico '+id.split('-P')[1]:id.endsWith('-ALJU')?id.split('-')[0]+' Granalladora ALJU':id.endsWith('-LAV')?id.split('-')[0]+' Lavadora Bautermic':id.replace('-',' MAG ');
 
 // Estados de parada en orden de prioridad: si hay varios activos a la vez, el tiempo se asigna al primero
 const STOPS=[
  {k:'EMERG',  n:'Paro emergencia',               c:'#ff5c8a',re:/paro emergencia|^estop$/},
  {k:'FALLO',  n:'Fallo instalación',             c:'#e5534b',re:/fallo instalacion|^flt$/},
- {k:'CIRC',   n:'Circuito protección abierto',   c:'#f0883e',re:/circuito de proteccion|^protareaopn$/},
+ {k:'CIRC',   n:'Circuito protección abierto',   c:'#f0883e',re:/circuito (de )?proteccion|^protareaopn$/},
  {k:'MANUAL', n:'Operación manual',              c:'#a371f7',re:/operacion manual|^modman$/},
  {k:'ARRANQ', n:'Arranque desconectado',         c:'#8b949e',re:/arranque desconectado|^cycstp$/},
  {k:'SINPZ',  n:'Logística entrada',c:'#cd9b60',re:/instalacion sin piezas|^starved$/},
- {k:'CINTA',  n:'Logística salida',c:'#58a6ff',re:/cinta de salida llena|^blocked$/}];
-const INFO=[{k:'CICLO',n:'Tiempo de ciclo excedido',c:'#e3d26f',re:/tiempo de ciclo excedido|^cyctimeexceeded$/},
+ {k:'CINTA',  n:'Logística salida',c:'#58a6ff',re:/cinta (de )?salida llena|^blocked$/}];
+const INFO=[{k:'CICLO',n:'Tiempo de ciclo excedido',c:'#e3d26f',re:/tiempo (de )?ciclo excedido|^cyctimeexceeded$/},
  {k:'AUTO',n:'Automático',c:'#6fbf73',re:/^automatico/},{k:'AVISO',n:'Aviso',c:'#e3d26f',re:/^aviso/}];
 const WORK={k:'TRAB',n:'Trabajando',c:'#6fbf73'};
 const META=new Map([...STOPS,...INFO,WORK].map(s=>[s.k,s]));
@@ -202,7 +224,7 @@ const SHIFTS=[['TM',6],['TT',14],['TN',22]];
 // Objetivo de cada MAG en un turno de 8 h (tiempo de ciclo ideal = 8 h / objetivo). Calidad = 100 %: las MAG no rechazan piezas (el rechazo se hace en la Elwema).
 const OEE_TARGET8H={MGH:123,GGH:105};
 const CAL_MAG=1;
-const cycIdeal=id=>{let t=OEE_TARGET8H[id.split('-')[0]];return id.includes('-P')||!t?null:480/t};   // minutos por pieza
+const cycIdeal=id=>{let t=OEE_TARGET8H[id.split('-')[0]];return !isMag(id)||!t?null:480/t};   // minutos por pieza
 const pct1=x=>x==null?'-':(x*100).toFixed(1).replace('.',',')+'%';
 // piezas de una máquina en los turnos indicados (contador Producción Real de LEGATO)
 function pzOf(m,day,shs){let c=counters(m,day),t=0,ok=false;for(let x of shs)if(c[x].PROD!=null){t+=c[x].PROD;ok=true}return ok?t:null}
@@ -250,7 +272,8 @@ const allFiles=()=>{let names=new Set(FOLDER.files.map(f=>f.name));return [...FO
 let DATA=null;  // {machines:Map(id->{sig:Map(kind->events)})}
 const warns=[];
 
-function machineOf(name){let m=name.match(/(GGH|MGH)[ _]PORTICO[ _]?(\d{4,})/i);if(m)return m[1].toUpperCase()+'-P'+m[2].slice(-4);m=name.match(/(GGH|MGH)[ _]MAG[ _]?(\d{4,})/i);return m?m[1].toUpperCase()+'-'+m[2].slice(-4):null}
+function machineOf(name){let m=name.match(/(GGH|MGH)[ _](GRANALL|BAUTERM)|(GGH|MGH) (Granalladora|Bautermic|Lavadora)/i);if(m)return (m[1]||m[3]).toUpperCase()+(/^(granall|granalladora)$/i.test(m[2]||m[4])?'-ALJU':'-LAV');
+ m=name.match(/(GGH|MGH)[ _]PORTICO[ _]?(\d{4,})/i);if(m)return m[1].toUpperCase()+'-P'+m[2].slice(-4);m=name.match(/(GGH|MGH)[ _]MAG[ _]?(\d{4,})/i);return m?m[1].toUpperCase()+'-'+m[2].slice(-4):null}
 
 // Ejes y husillos "NO esta listo" salen todos a la vez: se agrupan en una sola alarma
 const alarmGroup=t=>/^el (eje|husillo) \S+ no esta listo/i.test(norm(t))?'Ejes / husillos NO listos para operar (varios)':t;
@@ -271,20 +294,20 @@ function parseFile(f){
  if(!cols.length){warns.push(`"${f.name}" no es un Histórico de Valores ni un Histórico de Alarmas de LEGATO.`);return []}
  let sigs=[];
  for(let c of cols){
-  let nn=norm(c.name),kind=null,type=null;
+  let nn=norm(c.name.replace(/^[^:]*\./,'')),kind=null,type=null;
   for(let s of [...STOPS,...INFO])if(s.re.test(nn)){kind=s.k;type='bool';break}
   if(!kind)for(let s of NUMS)if(s.re.test(nn)){kind=s.k;type='num';break}
   let ev=[];
   for(let r of rows){let t=r[c.i]&&parseTs(r[c.i]);if(!t)continue;let v=(r[c.i+1]||'').trim();
    if(type==='bool'){let b=boolOf(v);if(b!==null)ev.push([t,b])}else ev.push([t,num(v)])}
   ev.sort((a,b)=>a[0]-b[0]);
-  sigs.push({name:c.name,id:c.id,kind,type,mach:machineOf(c.name),ev});
+  sigs.push({name:c.name,id:c.id,kind,type,mach:machineOf(c.name)||machOfId(c.id),ev});
  }
  let ms=[...new Set(sigs.map(s=>s.mach).filter(Boolean))];
  if(ms.length===1)sigs.forEach(s=>s.mach=ms[0]);
  else if(ms.length>1){
   let orphan=sigs.filter(s=>!s.mach&&s.kind);
-  if(orphan.length)warns.push(`"${f.name}" mezcla varias máquinas (${ms.join(', ')}). Las señales de estado no llevan el nombre de la máquina, así que se han descartado ${orphan.length}. Exporta una máquina por fichero.`)}
+  if(orphan.length)warns.push(`"${f.name}": ${orphan.length} señales de estado sin máquina conocida (IDs ${orphan.slice(0,6).map(s=>s.id).join(', ')}${orphan.length>6?'…':''}). Se han descartado; si es una máquina nueva hay que añadir sus IDs a la tabla de la app.`)}
  else warns.push(`"${f.name}": no encuentro el nombre de la máquina (p. ej. "MGH_MAG1053: OEE"). Añade al export una señal con el nombre de la máquina, como Producción Real u OEE.`);
  return sigs.filter(s=>s.mach&&s.kind)}
 
@@ -378,9 +401,9 @@ function fillSelectors(){
  let ms=MACHS(),s=$('mach'),om=s.value;
  let grp='';if(ms.length>1){grp='<option value="ALL">Todas</option>';
   for(let l of ['GGH','MGH'])if(ms.some(m=>m.startsWith(l)))grp+=`<option value="L:${l}">Línea ${l}</option>`;
-  for(let p of PORTICOS)if(ms.some(m=>p.m.includes(m)))grp+=`<option value="P:${p.id}">${p.line} · Pórtico ${p.id} y sus MAG</option>`;
+  for(let p of PORTICOS)if(!p.extra&&ms.some(m=>p.m.includes(m)))grp+=`<option value="P:${p.id}">${p.line} · Pórtico ${p.id} y sus MAG</option>`;
   grp='<optgroup label="Resumen">'+grp+'</optgroup><optgroup label="Detalle">'}
- s.innerHTML=grp+ms.map(m=>{let p=PORTICO_OF.get(m);return `<option value="${m}">${label(m)}${p&&!m.includes('-P')?' · P'+p.id:''}</option>`}).join('')+(grp?'</optgroup>':'');
+ s.innerHTML=grp+ms.map(m=>{let p=PORTICO_OF.get(m);return `<option value="${m}">${label(m)}${p&&!p.extra&&!m.includes('-P')?' · P'+p.id:''}</option>`}).join('')+(grp?'</optgroup>':'');
  if([...s.options].some(o=>o.value===om))s.value=om}
 
 function legend(keys){return '<div class="legend">'+keys.map(k=>`<span><i style="background:${META.get(k).c}"></i>${META.get(k).n}</span>`).join('')+'</div>'}
@@ -413,14 +436,14 @@ function renderTimeline(){
   for(let x of [...STOPS,...INFO])if(m.iv.has(x.k))rows+=laneHtml(x.n,'',sigBlocks(m,x.k,va,vb,P),P.marks);
   if(m.alarms.length)rows+=alarmLane(m,va,vb)}
  else{let lastG=null;for(let id of shown){let m=DATA.machines.get(id),g=PORTICO_OF.get(id),gk=g?g.id:'x';
-  if(gk!==lastG){lastG=gk;rows+=`<div class="lgrp">${g?g.line+' · PÓRTICO '+g.id:'OTRAS'}</div>`}
+  if(gk!==lastG){lastG=gk;rows+=`<div class="lgrp">${g?g.line+' · '+g.name.toUpperCase():'OTRAS'}</div>`}
   rows+=laneHtml(label(id)+(m.hasProd?` · ${pzsTL(m,va,vb)} pzs`:''),'main',resBlocks(m,va,vb,P),P.marks)}}
  if(!rows)rows='<div class="sub" style="padding:14px 0">No hay ninguna máquina seleccionada.</div>';
- const chip=id=>`<span class="chip ${TL.hidden.has(id)?'off':''}" data-m="${id}">${id.includes('-P')?'Pórtico':'MAG '+id.split('-')[1]}</span>`;
+ const chip=id=>`<span class="chip ${TL.hidden.has(id)?'off':''}" data-m="${id}">${id.includes('-P')?'Pórtico':shortName(id)}</span>`;
  let chips='';
  if(!single){
   for(let l of ['GGH','MGH']){let gs=PORTICOS.filter(p=>p.line===l&&p.m.some(id=>ms.includes(id)));if(!gs.length)continue;
-   chips+=`<div class="crow"><b>${l}</b>${gs.map(p=>`<span class="cgrp"><span class="gname" data-g="${p.id}" title="Mostrar u ocultar el pórtico y sus máquinas">P${p.id}</span>${p.m.filter(id=>ms.includes(id)).map(chip).join('')}</span>`).join('')}</div>`}
+   chips+=`<div class="crow"><b>${l}</b>${gs.map(p=>`<span class="cgrp">${p.extra?'':`<span class="gname" data-g="${p.id}" title="Mostrar u ocultar el pórtico y sus máquinas">${p.short}</span>`}${p.m.filter(id=>ms.includes(id)).map(chip).join('')}</span>`).join('')}</div>`}
   let rest=ms.filter(id=>!PORTICO_OF.has(id));if(rest.length)chips+=`<div class="crow"><b>Otras</b><span class="cgrp">${rest.map(id=>`<span class="chip ${TL.hidden.has(id)?'off':''}" data-m="${id}">${label(id)}</span>`).join('')}</span></div>`;
   chips=`<div class="chips2">${chips}<div class="crow"><span class="chip act" data-all="1">Todas</span><span class="chip act" data-none="1">Ninguna</span></div></div>`}
  let full=document.fullscreenElement===el;
@@ -463,7 +486,7 @@ function render(){
   for(let k in s.by){let o=T.by[k]||(T.by[k]={min:0,n:0,max:0,ep:[]});o.min+=s.by[k].min;o.n+=s.by[k].n;o.max=Math.max(o.max,s.by[k].max);o.ep.push(...s.by[k].ep.map(e=>[...e,id]))}}
  for(let k in T.by)for(let e of T.by[k].ep)if(!longest||e[1]-e[0]>longest[1]-longest[0])longest=e;
  REP={day,sh,sel,ms,sts,T,a,b,longest};
- let prod=0,prodOk=false;for(let id of ms){let m=DATA.machines.get(id),c=counters(m,day);for(let s of (sh==='ALL'?['TM','TT','TN']:[sh]))if(c[s].PROD!=null){prod+=c[s].PROD;prodOk=true}}
+ let prod=0,prodOk=false;for(let id of ms){if(ms.length>1&&!isMag(id))continue;let m=DATA.machines.get(id),c=counters(m,day);for(let s of (sh==='ALL'?['TM','TT','TN']:[sh]))if(c[s].PROD!=null){prod+=c[s].PROD;prodOk=true}}
  let shsSel=sh==='ALL'?['TM','TT','TN']:[sh],OEEM=new Map(sts.map(([id,s])=>[id,oeeCalc(id,s,pzOf(DATA.machines.get(id),day,shsSel))])),OT=oeeSum([...OEEM.values()]);
  let html=`<div class="tiles">
   <div class="tile"><div class="k">Trabajando</div><div class="v" style="color:var(--ok)">${(T.work/T.total*100).toFixed(1)}%</div><div class="s">${fmtMin(T.work)} de ${fmtMin(T.total)}</div></div>
@@ -505,7 +528,7 @@ function render(){
  const kRow=(name,m,c,list,rs)=>{let st=stats(m,...rs);if(!st)return '';return `<tr><td>${name}</td><td class="r">${(st.work/st.total*100).toFixed(1).replace('.',',')}</td>${cell(c,list,'PROD','sum',0)}${cell(c,list,'OEE','avg')}${cell(c,list,'DISP','avg')}${cell(c,list,'DISPT','avg')}${cell(c,list,'REND','avg')}${cell(c,list,'CAL','avg')}${cell(c,list,'AVER','sum')}${cell(c,list,'LOGE','sum')}${cell(c,list,'LOGS','sum')}</tr>`};
  let kp='';
  if(ms.length===1){let m=DATA.machines.get(ms[0]),c=counters(m,day);for(let x of shs)kp+=kRow(x,m,c,[x],range(day,x));if(shs.length>1)kp+=kRow('<b>Día</b>',m,c,shs,[a,b])}
- else{let lastG=null;for(let id of ms){let m=DATA.machines.get(id),g=PORTICO_OF.get(id),gk=g?g.id:'x';if(gk!==lastG){lastG=gk;kp+=`<tr><td colspan="11" class="lgrp" style="border:0;padding-top:12px">${g?g.line+' · PÓRTICO '+g.id:'OTRAS'}</td></tr>`}kp+=kRow(label(id),m,counters(m,day),shs,[a,b])}}
+ else{let lastG=null;for(let id of ms){let m=DATA.machines.get(id),g=PORTICO_OF.get(id),gk=g?g.id:'x';if(gk!==lastG){lastG=gk;kp+=`<tr><td colspan="11" class="lgrp" style="border:0;padding-top:12px">${g?g.line+' · '+g.name.toUpperCase():'OTRAS'}</td></tr>`}kp+=kRow(label(id),m,counters(m,day),shs,[a,b])}}
  html+=`<div class="card"><h2>Indicadores de LEGATO</h2><div class="sub">${ms.length===1?'Por turno y total del día.':'Una fila por instalación'+(shs.length>1?', día completo':', turno '+sh)+'.'} Piezas, avería y logística son la suma de los turnos; OEE, disponibilidad, rendimiento y calidad, la media de los turnos. Pasa el ratón por un valor para ver cada turno.</div><div class="scroll"><table><tr><th>${ms.length===1?'Turno':'Instalación'}</th><th class="r">% trab. (calc.)</th><th class="r">Piezas</th><th class="r">OEE</th><th class="r">Disp.</th><th class="r">Disp. téc.</th><th class="r">Rend.</th><th class="r">Calidad</th><th class="r">Avería min</th><th class="r">Log. entrada min</th><th class="r">Log. salida min</th></tr>${kp}</table></div></div>`;
  // alarmas
  let hasAl=ms.some(id=>DATA.machines.get(id).alarms.length);
@@ -553,11 +576,11 @@ function mapVal(id,k,day,sh,a,b){
 // rojo (peor) → ámbar → verde (mejor)
 function heat(t){const C=[[217,83,79],[230,162,60],[92,184,92]];t=Math.max(0,Math.min(1,t));let i=t<.5?0:1,u=t<.5?t*2:(t-.5)*2;return 'rgb('+C[i].map((x,j)=>Math.round(x+(C[i+1][j]-x)*u)).join(',')+')'}
 function mapSvg(day,sh,a,b,sel,opt={}){
- let k=MAP.metric,M=MAP_METRICS[k],ids=LAYOUT.flatMap(L=>L.belts.flatMap(B=>[...B.st.filter(s=>s[0]!=='OP').map(s=>s[0]),B.p[0]]));
+ let k=MAP.metric,M=MAP_METRICS[k],ids=LAYOUT.flatMap(L=>[L.line+'-ALJU',...L.belts.flatMap(B=>[...B.st.filter(s=>s[0]!=='OP').map(s=>s[0]),B.p[0]]),L.line+'-LAV']);
  let V=new Map(ids.map(id=>[id,mapVal(id,k,day,sh,a,b)]));
  let nums=[...V.values()].filter(x=>x&&x.v!=null).map(x=>x.v),lo=Math.min(...nums),hi=Math.max(...nums);
  const col=x=>{if(!x)return null;if(M.cat)return x.top?META.get(x.top.k).c:META.get('TRAB').c;if(x.v==null)return null;let t=hi>lo?(x.v-lo)/(hi-lo):1;return heat(M.hi?t:1-t)};
- const box=(id,cx,cy,w,h,ltr)=>{let x=V.get(id),c=col(x),on=sel.includes(id),nm=id.includes('-P')?'Pórtico '+id.split('-P')[1]:'MAG '+id.split('-')[1];
+ const box=(id,cx,cy,w,h,ltr)=>{let x=V.get(id),c=col(x),on=sel.includes(id),nm=shortName(id);
   let val=!x?'sin datos':M.cat?(x.top?({EMERG:'Emergencia',FALLO:'Fallo',CIRC:'Circ. protección',MANUAL:'Manual',ARRANQ:'Arranque desc.',SINPZ:'Log. entrada',CINTA:'Log. salida'}[x.top.k]||x.top.n):'sin paradas'):x.v==null?'-':M.f(x.v);
   let tp=!x?label(id)+': sin datos este día':`${label(id)} · ${(x.s.work/x.s.total*100).toFixed(1)}% trabajando · parada ${fmtMin(x.s.stop)} (${x.s.nStops})${x.pz!=null?' · '+x.pz+' piezas':''}${x.top?' · causa principal: '+x.top.n+' '+fmtMin(x.s.by[x.top.k].min):''}`;
   return `<g class="mapm${on?'':' dim'}" data-id="${id}" data-tip="${esc(tp)}" style="cursor:${x&&!opt.print?'pointer':'default'}">
@@ -567,7 +590,7 @@ function mapSvg(day,sh,a,b,sel,opt={}){
  let g='';
  for(let L of LAYOUT){let o=L.y0;
   g+=`<rect x="8" y="${o+8}" width="1174" height="270" rx="8" class="mzone"/><text x="24" y="${o+34}" class="mline">${L.line}</text>`;
-  g+=`<rect x="22" y="${o+52}" width="120" height="150" rx="6" class="mgrey"/><text x="82" y="${o+124}" class="ms">Granalladora</text><text x="82" y="${o+138}" class="ms">ALJU ${L.line}</text>`;
+  g+=box(L.line+'-ALJU',82,o+130,110,120,'Granalladora');
   g+=`<rect x="152" y="${o+40}" width="14" height="200" rx="3" class="mbelt2"/>`;
   for(let B of L.belts){let y=o+B.y;
    g+=`<rect x="${B.x0}" y="${y-6}" width="${B.x1-B.x0}" height="12" rx="3" class="mbelt"/>`;
@@ -575,7 +598,7 @@ function mapSvg(day,sh,a,b,sel,opt={}){
    g+=box(B.p[0],B.p[1]+60,y,34,30,'')}
   g+=`<rect x="770" y="${o+40}" width="14" height="210" rx="3" class="mbelt2"/>`;
   g+=`<rect x="810" y="${o+50}" width="170" height="70" rx="6" class="mgrey"/><text x="895" y="${o+90}" class="ms">ELWEMA · EWAB RENI</text>`;
-  g+=`<rect x="810" y="${o+150}" width="230" height="44" rx="6" class="mgrey"/><text x="925" y="${o+176}" class="ms">BAUTERMIC</text>`;
+  g+=box(L.line+'-LAV',925,o+190,230,34,'Bautermic');
   g+=`<rect x="1060" y="${o+50}" width="100" height="70" rx="6" class="mgrey"/><text x="1110" y="${o+90}" class="ms">EWAB descarga</text>`}
  let leg=M.cat?legend(STOPS.map(s=>s.k).filter(z=>[...V.values()].some(x=>x&&x.top&&x.top.k===z))):
   nums.length?`<div class="mleg"><span>${M.hi?'Peor':'Peor'} ${M.f(M.hi?lo:hi)}</span><i></i><span>${M.f(M.hi?hi:lo)} Mejor</span></div>`:'';
@@ -617,7 +640,7 @@ function setShift(v){$('shift').value=v;render()}
 function renderMap(){
  let el=$('mapcard');if(!el||!CTX)return;
  let [a,b]=range(CTX.day,CTX.sh),{V,col,M,svg,leg}=mapSvg(CTX.day,CTX.sh,a,b,CTX.ms),is3=MAP.view!=='2d'&&!MAP.no3d;
- el.innerHTML=`<h2>Mapa de la línea</h2><div class="sub">${is3?'Modelo 3D de la línea según el plano de implantación, con los pórticos de carga animados (pórticos: aproximación visual)':'Esquema del sinóptico de LEGATO'}: cada MAG y pórtico coloreado de peor (rojo) a mejor (verde) entre las máquinas con datos · ${esDay(CTX.day)} · ${CTX.sh==='ALL'?'día completo':CTX.sh}. Las que no están en tu selección salen atenuadas. Haz clic en una para ver su detalle.${MAP.no3d?' <span style="color:var(--warn)">Este navegador no puede mostrar el 3D (WebGL 2 desactivado).</span>':''}</div>
+ el.innerHTML=`<h2>Mapa de la línea</h2><div class="sub">${is3?'Modelo 3D de la línea según el plano de implantación, con los pórticos de carga animados (pórticos: aproximación visual)':'Esquema del sinóptico de LEGATO'}: cada MAG, pórtico, granalladora ALJU y lavadora coloreada de peor (rojo) a mejor (verde) entre las máquinas con datos · ${esDay(CTX.day)} · ${CTX.sh==='ALL'?'día completo':CTX.sh}. Las que no están en tu selección salen atenuadas. Haz clic en una para ver su detalle.${MAP.no3d?' <span style="color:var(--warn)">Este navegador no puede mostrar el 3D (WebGL 2 desactivado).</span>':''}</div>
  <div class="tlbar">${periodBar(CTX.day,CTX.sh)}</div><div class="mapcov ${(CTX.cov=covText(CTX.day,CTX.sh)).cls}">${CTX.cov.t}</div>
  <div class="tlbar">${MAP.no3d?'':`<button class="mapv${is3?' gold':''}" data-v="3d">3D</button><button class="mapv${is3?'':' gold'}" data-v="2d">Plano</button><span style="width:14px"></span>`}<span class="sub" style="margin:0">Colorear por</span>${Object.entries(MAP_METRICS).map(([k,v])=>`<button class="mapk${MAP.metric===k?' gold':''}" data-k="${k}"${v.d?` data-tip="${v.d}"`:''}>${v.n}</button>`).join('')}</div>${leg}${is3?'<div id="map3d"></div>':svg}`;
  el.querySelectorAll('.mapsh').forEach(b=>b.onclick=()=>setShift(b.dataset.s));
@@ -4372,7 +4395,7 @@ function renderCompare(){
  let el=$('cmpcard');if(!el||!CTX)return;
  let all=MACHS(),mags=all.filter(id=>!id.includes('-P'));
  let opts=[];for(let l of ['GGH','MGH'])if(all.some(id=>id.startsWith(l)))opts.push(['Líneas','L:'+l]);
- for(let p of PORTICOS)if(all.some(id=>p.m.includes(id)))opts.push(['Pórtico con sus máquinas','P:'+p.id]);
+ for(let p of PORTICOS)if(!p.extra&&all.some(id=>p.m.includes(id)))opts.push(['Pórtico con sus máquinas','P:'+p.id]);
  for(let id of mags)opts.push(['Máquinas',id]);
  if(opts.length<2){el.remove();return}
  const ok=v=>opts.some(o=>o[1]===v);
@@ -4382,8 +4405,8 @@ function renderCompare(){
  let {a,b,day}=CTX;const shs=CTX.sh==='ALL'?['TM','TT','TN']:[CTX.sh];
  const info=v=>{let ids=cmpIds(v),S={total:0,work:0,stop:0,n:0,by:{}},wp=0,pz=0,pok=false,pcs=[],nal=0,oes=[];
   for(let id of ids){let m=DATA.machines.get(id),s=stats(m,a,b);if(!s)continue;S.total+=s.total;S.work+=s.work;S.stop+=s.stop;S.n+=s.nStops;for(let k in s.by)S.by[k]=(S.by[k]||0)+s.by[k].min;oes.push(oeeCalc(id,s,pzOf(m,day,shs)));
-   let c=counters(m,day);for(let x of shs)if(c[x].PROD!=null){pz+=c[x].PROD;pok=true}if(m.hasProd)wp+=s.work;if(m.hasProd)pcs.push(...m.pcs.filter(t=>t>=a&&t<b));nal+=m.alarms.filter(x=>x.b>a&&x.a<b).length}
-  if(!S.total)return null;let nm=ids.filter(id=>!id.includes('-P')&&DATA.machines.get(id).hasProd).length;
+   let c=counters(m,day),cuenta=ids.length===1||isMag(id);if(cuenta){for(let x of shs)if(c[x].PROD!=null){pz+=c[x].PROD;pok=true}}if(cuenta&&m.hasProd)wp+=s.work;if(cuenta&&m.hasProd)pcs.push(...m.pcs.filter(t=>t>=a&&t<b));nal+=m.alarms.filter(x=>x.b>a&&x.a<b).length}
+  if(!S.total)return null;let nm=ids.filter(id=>(ids.length===1||isMag(id))&&DATA.machines.get(id).hasProd).length;
   return {ids,S,oe:oeeSum(oes),pz:pok?pz:null,ph:pok&&wp?pz/nmx(ids)/(wp/nmx(ids)/60):null,mp:pok&&pz?wp/pz:null,pcs:pcs.sort((x,y)=>x-y),nal,nm,ar:alarmRank(ids,a,b).filter(x=>!/advertencia/i.test(x.text)).slice(0,3)}};
  let iA=info(CMP.A),iB=info(CMP.B),C='#cd9b60',D='#58a6ff',group=!!(iA&&iA.ids.length>1||iB&&iB.ids.length>1);
  const row=(n,fa,fb,va,vb,hi)=>{let ba='',bb='';if(va!=null&&vb!=null&&Math.abs(va-vb)>1e-9&&hi){let aw=hi==='max'?va>vb:va<vb;ba=aw?'better':'';bb=aw?'':'better'}return `<tr><td>${n}</td><td class="r ${ba}">${fa}</td><td class="r ${bb}">${fb}</td></tr>`};
@@ -4436,9 +4459,9 @@ function buildReport(){
  // datos por máquina
  let rows=sts.map(([id,s])=>({id,s,pz:pz(id),oe:oeeCalc(id,s,pz(id)),line:id.split('-')[0],top:STOPS.filter(z=>s.by[z.k]).sort((p,q)=>s.by[q.k].min-s.by[p.k].min)[0]}));
  let lines=['GGH','MGH'].map(l=>{let rr=rows.filter(r=>r.line===l);if(!rr.length)return null;let t={total:0,work:0,stop:0,n:0,pz:0,pok:false};
-  for(let r of rr){t.total+=r.s.total;t.work+=r.s.work;t.stop+=r.s.stop;t.n+=r.s.nStops;if(r.pz!=null){t.pz+=r.pz;t.pok=true}}t.oe=oeeSum(rr.map(r=>r.oe));return {l,rr,t}}).filter(Boolean);
+  for(let r of rr){t.total+=r.s.total;t.work+=r.s.work;t.stop+=r.s.stop;t.n+=r.s.nStops;if(r.pz!=null&&isMag(r.id)){t.pz+=r.pz;t.pok=true}}t.oe=oeeSum(rr.map(r=>r.oe));return {l,rr,t}}).filter(Boolean);
  // conclusiones automáticas
- let concl=[],mags=rows.filter(r=>!r.id.includes('-P'));
+ let concl=[],mags=rows.filter(r=>isMag(r.id));
  concl.push(`En conjunto las instalaciones trabajaron el <b>${(T.work/T.total*100).toFixed(1).replace('.',',')}%</b> del tiempo, con ${T.n} paradas que suman ${mins(T.stop)}.`);
  if(lines.length===2){let [g,m]=lines,pg=g.t.work/g.t.total,pm=m.t.work/m.t.total;concl.push(`La línea <b>${pg>=pm?'GGH':'MGH'}</b> trabajó más (${(Math.max(pg,pm)*100).toFixed(1).replace('.',',')}% frente a ${(Math.min(pg,pm)*100).toFixed(1).replace('.',',')}%).`)}
  let OT=oeeSum(rows.map(r=>r.oe));
