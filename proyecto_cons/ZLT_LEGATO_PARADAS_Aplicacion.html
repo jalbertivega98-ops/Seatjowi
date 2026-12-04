@@ -233,6 +233,18 @@ a.objlink{color:var(--gold2);text-decoration:none;border-bottom:1px dashed var(-
 .al-hm>i{height:20px;border-radius:3px;font-style:normal;font-weight:700;color:#fff;display:grid;place-items:center;font-size:9.5px;border:1px solid #232a33}
 .al-hh{text-align:center;color:var(--muted)}.al-hn{color:var(--ink);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.al-hn i{display:inline-block;width:7px;height:7px;border-radius:2px;margin-right:4px}.al.byal .al-hm{grid-template-columns:170px repeat(var(--n),minmax(0,1fr)) 52px}.al-hm>b{text-align:right;font-size:10.5px;color:var(--warn)}
 .al-hl{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:10.5px;color:var(--muted);margin-top:8px}.al-hl i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+
+/* título del periodo */
+.ptitle{position:sticky;top:56px;z-index:30;box-shadow:0 8px 18px rgba(0,0,0,.45);display:flex;align-items:center;gap:14px;background:linear-gradient(90deg,#2b241c,#1d232b 60%);border:1px solid #51453a;border-left:4px solid var(--gold);border-radius:10px;padding:10px 14px;margin-bottom:12px}
+.pt-cal{flex:none;width:54px;border-radius:8px;overflow:hidden;background:#11151a;border:1px solid var(--line);text-align:center;line-height:1.1}
+.pt-cal span{display:block;font-size:9.5px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#1a1205;background:var(--gold);padding:2px 0}.pt-cal span:last-child{background:transparent;color:var(--muted);font-weight:600;padding:0 0 3px}
+.pt-cal b{display:block;font-size:22px;padding:2px 0 0}
+.pt-tx{min-width:0;flex:1}.pt-tx h2{margin:0;font-size:20px;letter-spacing:-.2px;font-weight:700}.pt-tx h2 em{font-style:normal;color:var(--gold2)}
+.pt-tx h2 em.pt-TN{color:#9fb8ff}.pt-tx h2 em.pt-TT{color:#f1c596}.pt-tx p{margin:3px 0 0;color:var(--muted);font-size:12px}
+.pt-live{flex:none;display:flex;align-items:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:1px;color:var(--ok);border:1px solid var(--ok);border-radius:20px;padding:3px 10px}
+.pt-live i{width:8px;height:8px;border-radius:50%;background:var(--ok);animation:ptl 1.4s ease-in-out infinite}@keyframes ptl{50%{opacity:.25}}
+@media(max-width:600px){.pt-tx h2{font-size:16px}}
+@media print{.ptitle{border-color:#999;background:none;position:static;box-shadow:none}}body:not(.z-shell) .ptitle{top:8px}
 </style>
 </head>
 <body>
@@ -526,7 +538,7 @@ function alarmRank(ms,a,b){
 const MACHS=()=>[...DATA.machines.keys()].sort((a,b)=>{let i=ORDER.indexOf(a),j=ORDER.indexOf(b);return (i<0?99:i)-(j<0?99:j)||a.localeCompare(b)});
 function fillSelectors(){
  let days=new Set();for(let m of DATA.machines.values())for(let t=m.t0;t<m.t1;t+=8*H)days.add(dayKey(t));
- days=[...days].sort();let d=$('day'),old=d.value;d.innerHTML=days.map(k=>`<option value="${k}">${esDay(k)}</option>`).join('');
+ days=[...days].sort();let d=$('day'),old=d.value;d.innerHTML=days.map(k=>`<option value="${k}">${DIAS[new Date(dayStart(k)).getDay()].slice(0,3)} ${esDay(k)}</option>`).join('');
  if(days.includes(old))d.value=old;else d.value=days[days.length-1]||'';
  let ms=MACHS(),s=$('mach'),om=s.value==='MULTI'||!s.value?MULTI_PREV:s.value;
  let grp='';if(ms.length>1){grp='<option value="ALL">Todas</option>';
@@ -620,6 +632,16 @@ function alarmLane(m,a,b){
  let blocks=union(iv.map(al=>[Math.max(al.a,a),Math.min(al.b,b)])).map(([x,y])=>{let tx=alarmsIn(m,x,y,0);return `<div style="left:${pos(x)};width:${((y-x)/W*100).toFixed(3)}%;background:#ff7b72;min-width:2px" data-tip="${hhmmss(x)} → ${hhmmss(y)} · ${fmtMin((y-x)/6e4)} · ${tx.slice(0,3).join(' | ').replace(/"/g,'&quot;')}${tx.length>3?' (+'+(tx.length-3)+')':''}"></div>`}).join('');
  return `<div class="lane"><div class="n main" style="color:#ff7b72">Alarmas (${iv.length})</div><div class="track">${blocks}</div></div>`}
 let LAST_RK=null;
+// título del periodo que se está viendo: «Miércoles 02/12/2026 · Turno de mañana (06:00–14:00)»
+const DIAS=['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
+const MESES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+const TURNO_N={TM:['Turno de mañana','06:00–14:00'],TT:['Turno de tarde','14:00–22:00'],TN:['Turno de noche','22:00–06:00'],ALL:['Día completo','06:00–06:00']};
+function periodTitle(day,sh,sel,ms){let d=new Date(dayStart(day)),[a,b]=range(day,sh),now=Date.now(),live=now>=a&&now<b;
+ let que=sel==='ALL'?'Todas las máquinas':sel.startsWith('L:')?'Línea '+sel.slice(2):sel.startsWith('P:')?'Pórtico '+sel.slice(2)+' y sus MAG':sel.startsWith('S:')?selName(selIds(sel)).replace(/^Selección: /,''):label(sel);
+ let tn=TURNO_N[sh]||TURNO_N.ALL,fin=sh==='TN'||sh==='ALL'?` (termina el ${DIAS[(d.getDay()+1)%7].toLowerCase()} ${esDay(dayKey(b+H)).slice(0,5)})`:'';
+ return `<div class="ptitle${live?' live':''}"><div class="pt-cal"><span>${DIAS[d.getDay()].slice(0,3)}</span><b>${d.getDate()}</b><span>${MESES[d.getMonth()].slice(0,3)}</span></div>
+  <div class="pt-tx"><h2>${DIAS[d.getDay()]} ${esDay(day)} · <em class="pt-${sh}">${tn[0]}</em></h2><p>${tn[1]}${fin} · ${esc(que)} · ${ms.length} máquina${ms.length>1?'s':''}</p></div>
+  ${live?'<span class="pt-live"><i></i>EN CURSO</span>':''}</div>`}
 // periodo anterior: turno anterior (TM → TN del día anterior) o día anterior
 function prevPeriod(day,sh){let pd=dayKey(dayStart(day)-12*H);if(sh==='ALL')return [pd,'ALL'];return sh==='TM'?[pd,'TN']:[day,sh==='TT'?'TM':'TT']}
 // resumen de un periodo para unas máquinas (para las comparativas de las fichas)
@@ -635,7 +657,7 @@ function render(){
  let day=$('day').value,sh=$('shift').value,sel=$('mach').value,[a,b]=range(day,sh);OBJ_DAY=day;
  let ms=sel==='ALL'?MACHS():sel.startsWith('L:')?MACHS().filter(m=>m.startsWith(sel.slice(2))):sel.startsWith('P:')?MACHS().filter(m=>(PORTICOS.find(p=>p.id===sel.slice(2))||{m:[]}).m.includes(m)):sel.startsWith('S:')?MACHS().filter(m=>selIds(sel).includes(m)):[sel];
  let sts=ms.map(id=>[id,stats(DATA.machines.get(id),a,b)]).filter(x=>x[1]);
- if(!sts.length){let cv=covText(day,sh),ok=shiftCov(day).filter(c=>c.has).map(c=>c.k);$('out').innerHTML=`<div class="card"><div class="tlbar">${periodBar(day,sh)}</div><div class="mapcov ${cv.cls}">${cv.t}${ok.length?` Turnos con datos: <b>${ok.join(', ')}</b>.`:''}</div></div>`;$('out').querySelectorAll('.mapsh').forEach(b=>b.onclick=()=>setShift(b.dataset.s));return}
+ if(!sts.length){let cv=covText(day,sh),ok=shiftCov(day).filter(c=>c.has).map(c=>c.k);$('out').innerHTML=periodTitle(day,sh,sel,ms)+`<div class="card"><div class="tlbar">${periodBar(day,sh)}</div><div class="mapcov ${cv.cls}">${cv.t}${ok.length?` Turnos con datos: <b>${ok.join(', ')}</b>.`:''}</div></div>`;$('out').querySelectorAll('.mapsh').forEach(b=>b.onclick=()=>setShift(b.dataset.s));return}
  // totales
  let T={total:0,work:0,stop:0,n:0,by:{}};let longest=null;
  for(let [id,s] of sts){T.total+=s.total;T.work+=s.work;T.stop+=s.stop;T.n+=s.nStops;
@@ -651,7 +673,7 @@ function render(){
   return `<span class="dl ${c}" data-tip="${psh==='ALL'?'Día '+esDay(pd):psh+' '+esDay(pd)}: ${f(pv)}">${Math.abs(d)<eps?'=':d>0?'▲':'▼'} ${f(Math.abs(d))}${unit} vs ${psh==='ALL'?'día ant.':psh}</span>`};
  const p1=x=>(x*100).toFixed(1).replace('.',',');
  const cum=OT&&OT.obj?OT.pz/OT.obj:null,pcum=P.OT&&P.OT.obj?P.OT.pz/P.OT.obj:null;
- let html=`<div class="tiles">
+ let html=periodTitle(day,sh,sel,ms)+`<div class="tiles">
   <div class="tile" style="--tc:var(--ok)"><div class="k">Trabajando</div><div class="v" style="color:var(--ok)">${(T.work/T.total*100).toFixed(1)}%</div><div class="s">${fmtMin(T.work)} de ${fmtMin(T.total)}</div>${dl(T.work/T.total,P.total?P.work/P.total:null,p1,true,' pts')}</div>
   <div class="tile" style="--tc:var(--bad)"><div class="k">Parada</div><div class="v" style="color:var(--bad)">${fmtMin(T.stop)}</div><div class="s">${(T.stop/T.total*100).toFixed(1)}% del tiempo</div>${dl(T.stop,P.total?P.stop:null,x=>fmtMin(x),false)}</div>
   <div class="tile"><div class="k">Nº de paradas</div><div class="v">${T.n}</div><div class="s">media ${T.n?fmtMin(T.stop/T.n):'-'}</div>${dl(T.n,P.total?P.n:null,x=>String(Math.round(x)),false)}</div>
