@@ -42,7 +42,7 @@ USUARIOS (hay que entrar con usuario y contrasena)
 
 OBJETIVOS DE MAQUINAS (solo administrador)
 - Menu Administracion > Objetivos de maquinas: piezas por turno de 8 h de cada MAG,
-  granalladora ALJU, portico y lavadora Bautermic. Vacio = por defecto (MAG MGH 123,
+  granalladora ALJU y lavadora Bautermic (los porticos no tienen objetivo). Vacio = por defecto (MAG MGH 123,
   GGH 105; el resto sin objetivo). 0 = fuera de produccion (no cuenta en el OEE).
 - Se pueden aplicar a todos los dias o desde una fecha. Se guardan en ADMIN/objetivos.json
   con historial de quien los cambio. OEE, Rendimiento, mapa y Diagnostico los usan al momento.

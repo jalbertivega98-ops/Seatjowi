@@ -306,7 +306,8 @@ const ZADMIN=!!window.ZLT_ADMIN;   // el servidor lo pone a true si entra un adm
 function objEntry(day){let h=OBJ.hist||[],e=null;for(let x of h)if(!x.desde||!day||x.desde<=day)e=x;return e}
 const objDefault=id=>isMag(id)?OEE_TARGET8H[id.split('-')[0]]||null:null;
 // piezas por turno de 8 h: valor guardado o el de defecto; null = sin objetivo; 0 = fuera de producción
-function objPz(id,day=OBJ_DAY){let e=objEntry(day),v=e&&e.valores?e.valores[id]:undefined;return v===undefined||v===null||v===''?objDefault(id):+v}
+const isPor=id=>/-P\d{4}$/.test(id);   // los pórticos no tienen objetivo de producción (joel 04/12)
+function objPz(id,day=OBJ_DAY){if(isPor(id))return null;let e=objEntry(day),v=e&&e.valores?e.valores[id]:undefined;return v===undefined||v===null||v===''?objDefault(id):+v}
 const objSet=(id,day)=>{let e=objEntry(day||OBJ_DAY);return !!(e&&e.valores&&e.valores[id]!=null&&e.valores[id]!=='')};
 const cycIdeal=id=>{if(!isMag(id))return null;let t=objPz(id);return t>0?480/t:null};   // minutos por pieza (MAG)
 const cycAny=id=>{let t=objPz(id);return t>0?480/t:null};                           // cualquier equipo con objetivo
@@ -632,7 +633,7 @@ function render(){
   <div class="tile"><div class="k">Parada más larga</div><div class="v">${longest?fmtMin((longest[1]-longest[0])/6e4):'-'}</div><div class="s">${longest?META.get(longest[2]).n+' · '+hhmm(longest[0])+(ms.length>1?' · '+label(longest[3]):''):''}</div></div>
   <div class="tile" style="--tc:var(--gold)"><div class="k">Piezas OK</div><div class="v">${prodOk?prod:'-'}</div><div class="s">${prodOk&&T.work?(prod/(T.work/60)).toFixed(1)+' pzs/h trabajada':'Producción Real no exportada'}</div>${prodOk?dl(prod,P.prodOk?P.prod:null,x=>String(Math.round(x))):''}</div>
   <div class="tile hasring" style="--tc:${oeeCol(cum)}" data-tip="Piezas de las MAG / piezas que tocan con su objetivo en el tiempo del periodo"><div class="k">Cumplimiento</div><div class="v" style="color:${oeeCol(cum)}">${cum!=null?Math.round(cum*100)+'%':'-'}</div><div class="s">${OT?`${OT.pz} de ${Math.round(OT.obj)} pzs objetivo`:'sin objetivo'}</div>${dl(cum,pcum,p1,true,' pts')}${cum!=null?`<i class="ring" style="--p:${Math.min(100,cum*100)};--rc:${oeeCol(cum)}"></i>`:''}</div>
-  <div class="tile hasring" style="--tc:${oeeCol(OT&&OT.oee)}" data-tip="OEE = Disponibilidad × Rendimiento × Calidad (MAG; ALJU, pórticos y lavadoras van aparte en la tarjeta OEE)"><div class="k">OEE MAG</div><div class="v" style="color:${oeeCol(OT&&OT.oee)}">${OT?pct1(OT.oee):'-'}</div><div class="s">${OT?`D ${pct1(OT.D)} × R ${pct1(OT.R)} × C ${pct1(OT.C)}`:'sin piezas de MAG'}</div>${OT?dl(OT.oee,P.OT?P.OT.oee:null,p1,true,' pts'):''}${OT?`<i class="ring" style="--p:${Math.min(100,OT.oee*100)};--rc:${oeeCol(OT.oee)}"></i>`:''}</div>
+  <div class="tile hasring" style="--tc:${oeeCol(OT&&OT.oee)}" data-tip="OEE = Disponibilidad × Rendimiento × Calidad (MAG; ALJU y lavadoras van aparte en la tarjeta OEE)"><div class="k">OEE MAG</div><div class="v" style="color:${oeeCol(OT&&OT.oee)}">${OT?pct1(OT.oee):'-'}</div><div class="s">${OT?`D ${pct1(OT.D)} × R ${pct1(OT.R)} × C ${pct1(OT.C)}`:'sin piezas de MAG'}</div>${OT?dl(OT.oee,P.OT?P.OT.oee:null,p1,true,' pts'):''}${OT?`<i class="ring" style="--p:${Math.min(100,OT.oee*100)};--rc:${oeeCol(OT.oee)}"></i>`:''}</div>
  </div>`;
  html+=`<div class="card" id="mapcard"></div>`;
  html+=diagCard(ms,day,sh,a,b);
@@ -681,7 +682,7 @@ function render(){
   <b>Trabajando</b> es el tiempo en que no hay ninguna señal de parada activa. Cada señal de estado de LEGATO es un 0/1: el tiempo entre el "true" y el siguiente "false" es lo que dura ese estado.<br>
   Cuando hay varias señales activas a la vez (por ejemplo, un fallo con la puerta abierta), el tiempo se asigna solo a la de más prioridad: Paro emergencia → Fallo instalación → Circuito de protección → Operación manual → Arranque desconectado → Logística entrada → Logística salida.<br>
   <b>OEE</b> = Disponibilidad × Rendimiento × Calidad. <b>Disponibilidad</b> = % trabajando (tiempo trabajando / tiempo planificado del periodo: 8 h por turno, 24 h el día). <b>Rendimiento</b> = piezas × tiempo de ciclo ideal / tiempo del periodo (480 min un turno, 1440 min el día), con el objetivo de cada MAG (ciclo ideal = 8 h / objetivo; hoy ${objTxt('MGH')} y ${objTxt('GGH')}; lo cambia el administrador en «Objetivos de máquinas»). <b>Calidad</b> = 100 %: las MAG no rechazan piezas, el rechazo se hace en la Elwema. Los pórticos no tienen OEE. El OEE que calcula LEGATO usa otra referencia y está en «Indicadores de LEGATO».<br>
-  <b>Objetivos</b>: piezas por turno de 8 h de cada máquina. Por defecto las MAG MGH 123 y GGH 105; el administrador los cambia en «Objetivos de máquinas» (también ALJU, pórticos y lavadoras, y 0 = fuera de producción). Se guardan en el servidor con fecha de inicio e historial. <b>Cumplimiento</b> = piezas de las MAG / piezas que tocan con su objetivo. Las fichas comparan con el turno anterior (o el día anterior si se ve el día completo).<br>
+  <b>Objetivos</b>: piezas por turno de 8 h de cada máquina. Por defecto las MAG MGH 123 y GGH 105; el administrador los cambia en «Objetivos de máquinas» (también ALJU y lavadoras; los pórticos no tienen objetivo; 0 = fuera de producción). Se guardan en el servidor con fecha de inicio e historial. <b>Cumplimiento</b> = piezas de las MAG / piezas que tocan con su objetivo. Las fichas comparan con el turno anterior (o el día anterior si se ve el día completo).<br>
   <b>Tiempo de ciclo excedido</b> se muestra en la línea de tiempo como aviso, pero no se cuenta como parada: la máquina sigue trabajando aunque vaya lenta.<br>
   <b>Alarmas</b>: se relaciona con una parada toda alarma activa entre 30 s antes del inicio y el final de la parada. Las alarmas "El eje/husillo … NO esta listo" saltan todas a la vez y se agrupan en una fila.<br>
   Si una señal empieza el export con "false", se asume que estaba activa desde el inicio del turno. Los huecos sin datos entre ficheros cuentan como trabajando, así que conviene exportar días completos.</div>`;
@@ -748,8 +749,6 @@ function dgFlow(L,mags,T,A,V,day,sh,a,b){
  // ALJU: objetivo si lo tiene; si no, su ritmo real (mediana pzs/h trabajando)
  let alju=L+'-ALJU',oA=cycAny(alju)?objPz(alju):null,rA=DATA.machines.has(alju)?dgRate(alju):null;
  st.push({k:'alju',n:'Granalladora ALJU',id:alju,cap:oA?oA*k:rA?rA*480*k:null,src:oA?'objetivo':rA?'ritmo real':null,real:A?A.pz:null,has:DATA.machines.has(alju)});
- let ps=PORTICOS.filter(p=>!p.extra&&p.line===L),pc=ps.map(p=>p.m[0]).filter(id=>cycAny(id)),pcap=pc.reduce((t,id)=>t+objPz(id),0);
- st.push({k:'por',n:'Pórticos',id:ps.map(p=>p.m[0]).join(','),cap:pc.length===ps.length?pcap*k:null,src:pc.length===ps.length?'objetivo':pc.length?`falta objetivo en ${ps.length-pc.length}`:null,real:T.pz,has:true,sub:ps.map(p=>'P'+p.id).join(' + ')});
  st.push({k:'mag',n:`MAG (${mags.length})`,cap:T.obj,src:'objetivo',real:T.pz,has:true});
  let lav=L+'-LAV',oL=cycAny(lav)?objPz(lav):null;
  st.push({k:'lav',n:'Lavadora Bautermic',id:lav,cap:oL?oL*k:null,src:oL?'objetivo':null,real:V?T.pz:null,has:DATA.machines.has(lav)});
@@ -763,7 +762,7 @@ function dgFlowHtml(d){if(!d.F)return '';const pz=x=>x==null?'-':Math.round(x).t
    <div class="fl-bar"><i class="c" style="width:${x.cap!=null?x.cap/mx*100:0}%"></i><i class="r" style="width:${(x.real||0)/mx*100}%"></i><i class="d" style="left:${F.dem/mx*100}%"></i></div>
    <div class="fl-foot"><span>${x.real!=null?pz(x.real)+' pzs':'sin datos'}</span><span>${u!=null?Math.round(u*100)+'% de su capacidad':x.src||(ZADMIN?'<a href="#obj" class="objlink">fijar objetivo</a>':'sin objetivo')}</span></div>
    ${x.src&&x.src!=='objetivo'?`<div class="fl-src">${x.src}</div>`:''}</div>`}).join('');
- let msg=!F.neck?'Pon objetivo a ALJU, pórticos y lavadora para ver dónde está el cuello de botella.':F.neck.cap<F.dem*.995?`<b>${F.neck.n}</b> es el cuello de botella: su capacidad (${pz(F.neck.cap)} pzs) no llega a lo que piden las MAG (${pz(F.dem)} pzs)${F.neck.src==='ritmo real'?' (calculada con su ritmo real; fija su objetivo para afinar)':''}.`:`Ninguna etapa con objetivo limita a las MAG: el techo de la línea es el objetivo de las MAG (${pz(F.dem)} pzs).`;
+ let msg=!F.neck?'Pon objetivo a la ALJU y a la lavadora para ver dónde está el cuello de botella.':F.neck.cap<F.dem*.995?`<b>${F.neck.n}</b> es el cuello de botella: su capacidad (${pz(F.neck.cap)} pzs) no llega a lo que piden las MAG (${pz(F.dem)} pzs)${F.neck.src==='ritmo real'?' (calculada con su ritmo real; fija su objetivo para afinar)':''}.`:`Ninguna etapa con objetivo limita a las MAG: el techo de la línea es el objetivo de las MAG (${pz(F.dem)} pzs).`;
  return `<div class="flow"><div class="fl-h"><h3 class="dgh">Flujo y cuello de botella</h3><span class="fl-leg"><i class="c"></i>capacidad <i class="r"></i>piezas reales <i class="d"></i>lo que piden las MAG</span></div><div class="fl-row">${nodes}</div><div class="fl-msg">${msg}</div></div>`}
 function diagCard(ms,day,sh,a,b){
  let lines=['MGH','GGH'].filter(L=>ms.some(id=>id.startsWith(L+'-')));
@@ -797,7 +796,7 @@ function diagCard(ms,day,sh,a,b){
   Se cuenta como causa la parada de la otra máquina y los ${DG_MARGIN/6e4} minutos siguientes a que vuelva a arrancar (lo que tarda en volver a llegar o salir pieza).<br>
   <b>ALJU</b>: "piezas no granalladas" = minutos parada × su ritmo real (mediana de piezas por hora trabajando en los turnos cargados). Si hay pulmón de piezas granalladas, una parada de la ALJU no se nota en las MAG: por eso se muestran las dos cifras.<br>
   <b>Ritmo y microparadas</b> = objetivo − piezas hechas − piezas perdidas por paradas: la MAG estaba trabajando pero no al ciclo ideal.<br>
-  <b>Flujo y cuello de botella</b>: capacidad de cada etapa = su objetivo por turno escalado al periodo (pórticos: suma de los dos; MAG: suma de sus objetivos). La ALJU sin objetivo usa su ritmo real. La etapa con menos capacidad que lo que piden las MAG es el cuello de botella.</div></details></div>`;
+  <b>Flujo y cuello de botella</b>: capacidad de cada etapa = su objetivo por turno escalado al periodo (MAG: suma de sus objetivos; los pórticos no tienen objetivo y no entran). La ALJU sin objetivo usa su ritmo real. La etapa con menos capacidad que lo que piden las MAG es el cuello de botella.</div></details></div>`;
  return html}
 function dgEquip(d){const pz=x=>x==null?'-':Math.round(x).toLocaleString('es');let o=[];
  if(d.A){let A=d.A,cap=A.objA||(A.rate?A.rate*480:null),objT=d.T.obj/(A.total/480||1);
@@ -836,7 +835,7 @@ const MAP_METRICS={
  dispt:{n:'Disp. técnica',hi:true,f:v=>v.toFixed(1).replace('.',',')+'%',d:'Disponibilidad técnica = 1 − tiempo en avería (Fallo instalación) / tiempo del periodo. Ej.: 240 min de avería en un turno de 480 = 50 %'},
  dsinpz:{n:'Disp. log. entrada',hi:true,f:v=>v.toFixed(1).replace('.',',')+'%',d:'Disponibilidad logística entrada = 1 − tiempo parada por logística de entrada / tiempo del periodo'},
  dcinta:{n:'Disp. log. salida',hi:true,f:v=>v.toFixed(1).replace('.',',')+'%',d:'Disponibilidad logística salida = 1 − tiempo parada por logística de salida / tiempo del periodo'},
- rend:{n:'Rendimiento',hi:true,f:v=>v.toFixed(1).replace('.',',')+'%',d:'Rendimiento = piezas × ciclo ideal (8 h / objetivo de cada máquina) / tiempo del periodo (480 min un turno, 1440 el día). Pórticos y lavadora: piezas de sus MAG'},
+ rend:{n:'Rendimiento',hi:true,f:v=>v.toFixed(1).replace('.',',')+'%',d:'Rendimiento = piezas × ciclo ideal (8 h / objetivo de cada máquina) / tiempo del periodo (480 min un turno, 1440 el día). Lavadora: piezas de las MAG; pórticos sin objetivo'},
  stop:{n:'Tiempo parada',hi:false,f:v=>fmtMin(v)},
  nst:{n:'Nº de paradas',hi:false,f:v=>String(v)},
  oee:{n:'OEE',hi:true,f:v=>v.toFixed(1).replace('.',',')+'%'},
@@ -4634,7 +4633,7 @@ function oeeAny(id,s,day,shs,a,b){if(isMag(id))return oeeCalc(id,s,pzOf(DATA.mac
 const eqKind=id=>id.endsWith('-ALJU')?'piezas granalladas (contador de la ALJU)':id.endsWith('-LAV')?'piezas de todas las MAG de la línea':'piezas de sus MAG';
 // ---------- OEE por máquina y turno ----------
 function oeeCard(ms,day,sh,a,b){
- let mags=ms.filter(id=>cycIdeal(id)!=null&&DATA.machines.get(id).hasProd),eqs=ms.filter(id=>!isMag(id));
+ let mags=ms.filter(id=>cycIdeal(id)!=null&&DATA.machines.get(id).hasProd),eqs=ms.filter(id=>!isMag(id)&&!isPor(id));
  if(!mags.length&&!eqs.length)return '';
  const shs=['TM','TT','TN'],selS=sh==='ALL'?shs:[sh];
  const calc=(id,list,rs)=>{let m=DATA.machines.get(id);return oeeAny(id,stats(m,...rs),day,list,...rs)};
@@ -4660,12 +4659,12 @@ function oeeCard(ms,day,sh,a,b){
     if(rows.length>1)body+=`<tr><td><b>Total MAG ${l}</b></td>${shc(tt)}${cells(tot,true)}</tr>`}
    for(let id of ms.filter(id=>isMag(id)&&id.startsWith(l)&&objPz(id)===0))body+=`<tr><td style="color:var(--muted)">${label(id)}</td>${noObj(id,nc-1)}</tr>`;
    let es=eqs.filter(id=>id.startsWith(l+'-'));
-   if(es.length){body+=`<tr><td colspan="${nc}" class="lgrp" style="border:0;padding-top:12px">LÍNEA ${l} · ALJU, PÓRTICOS Y LAVADORA <span style="font-weight:400;letter-spacing:0;color:var(--muted);text-transform:none">· no suman al OEE de las MAG</span></td></tr>`;
+   if(es.length){body+=`<tr><td colspan="${nc}" class="lgrp" style="border:0;padding-top:12px">LÍNEA ${l} · ALJU Y LAVADORA <span style="font-weight:400;letter-spacing:0;color:var(--muted);text-transform:none">· no suman al OEE de las MAG</span></td></tr>`;
     body+=es.map(id=>{if(cycAny(id)==null)return `<tr><td>${label(id)}</td>${noObj(id,nc-1)}</tr>`;
      let o=calc(id,selS,[a,b]),t=sh==='ALL'?shs.map(x=>calc(id,[x],range(day,x))):[];
      return `<tr><td data-tip="Objetivo ${objPz(id)} pzs/8 h · ${eqKind(id)}">${label(id)} <span class="objtag">${objPz(id)}</span></td>${shc(t)}${cells(o)}</tr>`}).join('')}}}
  head+=`<th class="r" title="% trabajando">Disponib.</th><th class="r">Piezas</th><th class="r" title="Piezas que tocan en el tiempo planificado">Objetivo</th><th class="r">Rendim.</th><th class="r">Calidad</th><th class="r">OEE</th><th></th>`;
- return `<div class="card"><h2>OEE · Disponibilidad × Rendimiento × Calidad</h2><div class="sub">${esDay(day)} · ${sh==='ALL'?'día completo':sh}. Disponibilidad = % trabajando. Rendimiento = piezas × ciclo ideal / tiempo del periodo, 480 min un turno o 1440 min el día (objetivos: ${objTxt('MGH')}; ${objTxt('GGH')}). Calidad = 100 %: las MAG no rechazan piezas, el rechazo se hace en la Elwema. Objetivo = piezas que tocan en el tiempo planificado del periodo. ALJU, pórticos y lavadoras tienen OEE si el administrador les ha puesto objetivo: la ALJU cuenta sus piezas granalladas; el pórtico, las piezas de sus MAG; la lavadora, las de todas las MAG de la línea.${!one&&sh==='ALL'?' Pasa el ratón por el OEE de cada turno para ver sus factores.':''}</div><div class="scroll"><table><tr>${head}</tr>${body}</table></div></div>`}
+ return `<div class="card"><h2>OEE · Disponibilidad × Rendimiento × Calidad</h2><div class="sub">${esDay(day)} · ${sh==='ALL'?'día completo':sh}. Disponibilidad = % trabajando. Rendimiento = piezas × ciclo ideal / tiempo del periodo, 480 min un turno o 1440 min el día (objetivos: ${objTxt('MGH')}; ${objTxt('GGH')}). Calidad = 100 %: las MAG no rechazan piezas, el rechazo se hace en la Elwema. Objetivo = piezas que tocan en el tiempo planificado del periodo. ALJU y lavadoras tienen OEE si el administrador les ha puesto objetivo: la ALJU cuenta sus piezas granalladas y la lavadora, las de todas las MAG de la línea. Los pórticos no tienen objetivo de producción.${!one&&sh==='ALL'?' Pasa el ratón por el OEE de cada turno para ver sus factores.':''}</div><div class="scroll"><table><tr>${head}</tr>${body}</table></div></div>`}
 
 // ---------- producción ----------
 function prodCard(ids,day,sh,a,b){
@@ -4859,16 +4858,16 @@ function objRow(id){let base=objBaseVal(id),cur=id in OBJ_ED.dirty?OBJ_ED.dirty[
   <span class="ob-i">${info}${cur==null&&def!=null?' · por defecto':''}</span>${real}</div>`}
 function objLineCap(L){let ids=ORDER.filter(id=>id.startsWith(L+'-')),val=id=>{let v=id in OBJ_ED.dirty?OBJ_ED.dirty[id]:objBaseVal(id);return v==null?objDefault(id):v};
  let ps=PORTICOS.filter(p=>!p.extra&&p.line===L),mags=ids.filter(isMag).map(val).filter(v=>v>0);
- let st=[['ALJU',val(L+'-ALJU')],['Pórticos',ps.every(p=>val(p.m[0])>0)?ps.reduce((t,p)=>t+val(p.m[0]),0):null],['MAG',mags.length?mags.reduce((t,v)=>t+v,0):null],['Lavadora',val(L+'-LAV')]];
- let k=st.filter(x=>x[1]>0),neck=k.length?k.reduce((p,q)=>q[1]<p[1]?q:p):null,dem=st[2][1];
+ let st=[['ALJU',val(L+'-ALJU')],['MAG',mags.length?mags.reduce((t,v)=>t+v,0):null],['Lavadora',val(L+'-LAV')]];
+ let k=st.filter(x=>x[1]>0),neck=k.length?k.reduce((p,q)=>q[1]<p[1]?q:p):null,dem=st[1][1];
  return `<div class="ob-cap">${st.map(([n,v],i)=>`${i?'<i>→</i>':''}<span class="${neck&&neck[0]===n&&dem&&v<dem?'neck':''}${v>0?'':' none'}"><small>${n}</small><b>${v>0?v:'—'}</b></span>`).join('')}<em>${!neck||!dem?'Faltan objetivos para ver el cuello de botella':neck[1]<dem?`Cuello de botella: <b>${neck[0]}</b> (${neck[1]} de ${dem} pzs/turno que piden las MAG)`:'Ninguna etapa limita a las MAG'}</em></div>`}
 function renderObj(force){let w=$('objwrap');if(!w)return;if(!ZADMIN){w.innerHTML='';return}
  if(!force&&Object.keys(OBJ_ED.dirty).length&&w.innerHTML)return;   // no pisar lo que se está escribiendo
  let e=objBase(),ch=Object.keys(OBJ_ED.dirty).length,log=(OBJ.log||[]).slice(-12).reverse();
  const blk=(L)=>{let ps=PORTICOS.filter(p=>p.line===L);
   return `<div class="ob-line"><div class="ob-lh"><span class="ob-lt">LÍNEA ${L}</span>${objLineCap(L)}</div><div class="ob-flow">
-   ${ps.map(p=>`<div class="ob-g${p.extra?' ex':''}"><div class="ob-gh">${p.extra?p.name:`Pórtico ${p.id}<small> y sus MAG</small>`}</div>${p.m.map(objRow).join('')}</div>`).join('<div class="ob-arr" aria-hidden="true">›</div>')}</div></div>`};
- w.innerHTML=`<div class="card ob"><div class="ob-top"><div><h2>Objetivos de máquinas</h2><div class="sub" style="margin:0">Piezas por turno de 8 h de cada equipo. Con ellos se calculan el OEE, el Rendimiento, el mapa y el Diagnóstico de la línea. Vacío = valor por defecto (MAG MGH 123, GGH 105; ALJU, pórticos y lavadoras sin objetivo). <b>0</b> = fuera de producción (no cuenta en el OEE).</div></div>
+   ${ps.map(p=>`<div class="ob-g${p.extra?' ex':''}"><div class="ob-gh">${p.extra?p.name:`Pórtico ${p.id}<small> y sus MAG</small>`}</div>${p.m.filter(id=>!isPor(id)).map(objRow).join('')}</div>`).join('<div class="ob-arr" aria-hidden="true">›</div>')}</div></div>`};
+ w.innerHTML=`<div class="card ob"><div class="ob-top"><div><h2>Objetivos de máquinas</h2><div class="sub" style="margin:0">Piezas por turno de 8 h de cada equipo. Con ellos se calculan el OEE, el Rendimiento, el mapa y el Diagnóstico de la línea. Vacío = valor por defecto (MAG MGH 123, GGH 105; ALJU y lavadoras sin objetivo; los pórticos no llevan objetivo de producción). <b>0</b> = fuera de producción (no cuenta en el OEE).</div></div>
    <div class="ob-meta">${e?`Vigentes ${e.desde?'desde el '+esDay(e.desde):'para todos los días'}<br><span>guardados por ${esc(e.por||'-')} · ${esc((e.fecha||'').slice(0,16))}</span>`:'Todavía no se ha guardado ninguno: se usan los de defecto.'}</div></div>
   ${blk('MGH')}${blk('GGH')}
   <div class="ob-save${ch?' on':''}"><b>${ch?ch+' cambio'+(ch>1?'s':'')+' sin guardar':'Sin cambios'}</b>
@@ -4888,6 +4887,7 @@ function objLive(id){let w=$('objwrap'),r=w.querySelector(`.ob-r[data-id="${id}"
  let ch=Object.keys(OBJ_ED.dirty).length,sv=w.querySelector('.ob-save');sv.classList.toggle('on',!!ch);sv.querySelector('b').textContent=ch?ch+' cambio'+(ch>1?'s':'')+' sin guardar':'Sin cambios';$('obsave').disabled=$('obundo').disabled=!ch}
 async function objSave(){let base=objBase(),vals=Object.assign({},base&&base.valores||{});
  for(let [id,v] of Object.entries(OBJ_ED.dirty)){if(v==null)delete vals[id];else vals[id]=v}
+ for(let id of Object.keys(vals))if(isPor(id))delete vals[id];
  let d=document.querySelector('input[name=obdesde]:checked').value?$('obfecha').value:'';
  $('obsave').disabled=true;$('obmsg').textContent='Guardando…';
  try{let r=await fetch('/api/admin/objetivos',{method:'POST',headers:{'Content-Type':'application/json','X-ZLT':'1'},body:JSON.stringify({desde:d,valores:vals,nota:$('obnota').value})});

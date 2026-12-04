@@ -13,7 +13,7 @@ VERSION RED: escucha en 0.0.0.0:8081, accesible desde otros PCs de la red de pla
   de este PC (si falla, se abre el Outlook de quien lo pide con el correo escrito) -> el admin aprueba en /admin.
 - Panel admin: tiempo con la app a la vista por persona (ADMIN/actividad.json) y qué consulta (eventos consulta/informe).
 - Menú lateral con las secciones de la app, Mi cuenta, Cambiar contraseña y Cerrar sesión (se inyecta al servir el HTML).
-- Objetivos de máquinas (piezas por turno de 8 h de MAG, ALJU, pórticos y lavadoras): los fija el admin en la web (/#obj),
+- Objetivos de máquinas (piezas por turno de 8 h de MAG, ALJU y lavadoras; los pórticos no llevan): los fija el admin en la web (/#obj),
   se guardan en ADMIN/objetivos.json con historial y la app los usa para OEE, Rendimiento y Diagnóstico.
 """
 import io, json, socket, sys, threading, webbrowser, zipfile
@@ -187,7 +187,7 @@ def n_pendientes(): return sum(1 for s in SOLS.values() if s.get('estado')=='pen
 # Objetivos de cada máquina en piezas por turno de 8 h. {"hist":[{desde,valores,por,fecha,nota}], "log":[{fecha,por,desde,cambios,nota}]}
 # hist ordenado por "desde" ("" = todos los días); para cada día vale el último tramo con desde <= día.
 OBJ_F=ADMIN_DIR/'objetivos.json'
-OBJ_ID=re.compile(r'(MGH|GGH)-(\d{4}|P\d{4}|ALJU|LAV)')
+OBJ_ID=re.compile(r'(MGH|GGH)-(\d{4}|ALJU|LAV)')   # los pórticos no tienen objetivo de producción
 def objetivos(): return _load(OBJ_F,{'hist':[],'log':[]})
 def guardar_objetivos(usuario,o):
     """Valida y guarda. Devuelve (objetivos, error)."""
@@ -195,6 +195,7 @@ def guardar_objetivos(usuario,o):
     if desde and not re.fullmatch(r'\d{4}-\d{2}-\d{2}',desde): return None,'Fecha no válida'
     vals={}
     for k,v in (o.get('valores') or {}).items():
+        if re.fullmatch(r'(MGH|GGH)-P\d{4}',str(k)): continue   # pórticos: sin objetivo (se ignoran valores antiguos)
         if not OBJ_ID.fullmatch(str(k)): return None,f'Máquina desconocida: {k}'
         if v is None or v=='': continue
         try: n=int(round(float(v)))
