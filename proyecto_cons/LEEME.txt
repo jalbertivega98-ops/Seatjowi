@@ -47,6 +47,12 @@ OBJETIVOS DE MAQUINAS (solo administrador)
 - Se pueden aplicar a todos los dias o desde una fecha. Se guardan en ADMIN/objetivos.json
   con historial de quien los cambio. OEE, Rendimiento, mapa y Diagnostico los usan al momento.
 
+VER COMO USUARIO (solo administrador)
+- Menu Administracion > Ver como usuario: la web se ve exactamente como la ve un usuario (cliente).
+  Arriba sale el boton dorado "Volver a administrador" (tambien en el menu de tu nombre).
+- En la vista de usuario los controles (dia, turno, flechas, AHORA, maquina e informe) van dentro
+  del recuadro del dia. Los administradores siguen con la barra completa.
+
 -------------------------------------------------------------------------------
 ZLT LEGATO MAG - PARADAS
 

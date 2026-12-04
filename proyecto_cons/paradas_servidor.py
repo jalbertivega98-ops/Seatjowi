@@ -106,6 +106,7 @@ ADMIN_DIR=ROOT/'ADMIN'; ADMIN_DIR.mkdir(exist_ok=True)
 USERS_F=ADMIN_DIR/'usuarios.json'; SESS_F=ADMIN_DIR/'sesiones.json'; LOG_F=ADMIN_DIR/'registro.csv'
 ROLES={'admin':'Administrador','cliente':'Cliente (solo consulta)'}
 COOKIE='zlt_sesion'
+VISTA_C='zlt_vista'                  # cookie del administrador que está en «Ver como usuario»
 SESION_MAX=12*3600          # sin actividad 12 h -> hay que volver a entrar
 ONLINE=120                  # visto en los ultimos 2 min = conectado
 _alock=threading.RLock()
@@ -252,7 +253,7 @@ button:disabled{opacity:.4;cursor:default}
 .muted{color:var(--muted)}.err{color:var(--bad);margin:4px 0}.okm{color:var(--ok);margin:4px 0}
 .mono{font-family:Consolas,'Courier New',monospace;letter-spacing:1px}
 .cmt{max-width:340px;color:#dcc8b0;font-style:italic}
-.ev-login_ok{color:var(--ok)}.ev-login_fallido,.ev-bloqueo,.ev-subida_rechazada,.ev-solicitud_rechazada{color:var(--bad)}.ev-subida,.ev-solicitud_acceso{color:var(--gold2)}.ev-correo_enviado{color:var(--ok)}.ev-consulta{color:#9fb8cf}.ev-informe{color:var(--gold2)}.ev-correo_fallido{color:var(--warn)}.ev-objetivos{color:var(--gold2)}.ev-solicitud_aprobada{color:var(--ok)}
+.ev-login_ok{color:var(--ok)}.ev-login_fallido,.ev-bloqueo,.ev-subida_rechazada,.ev-solicitud_rechazada{color:var(--bad)}.ev-subida,.ev-solicitud_acceso{color:var(--gold2)}.ev-correo_enviado{color:var(--ok)}.ev-consulta{color:#9fb8cf}.ev-informe{color:var(--gold2)}.ev-correo_fallido{color:var(--warn)}.ev-objetivos{color:var(--gold2)}.ev-vista_cliente,.ev-vista_admin{color:#9fb8cf}.ev-solicitud_aprobada{color:var(--ok)}
 /* acceso */
 .auth{min-height:100vh;display:grid;place-items:center;padding:40px 16px;background:radial-gradient(1000px 500px at 50% -10%,#2a2219 0%,transparent 60%),var(--bg)}
 .fondo3d{position:fixed;left:0;top:0;bottom:0;width:58vw;z-index:0;pointer-events:none;opacity:.42;
@@ -291,6 +292,8 @@ SHELL_CSS='''<style>
 .z-nav svg{width:16px;height:16px;flex:none;stroke:#aeb4bc;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .z-nav:hover{background:#252c35}.z-nav.on{background:#2b241c;color:#e7bd87!important;box-shadow:inset 3px 0 0 #cd9b60}.z-nav.on svg{stroke:#e7bd87}
 .z-nav .z-badge{margin-left:auto;background:#cd9b60;color:#1a1205;font-size:10px;font-weight:700;border-radius:10px;padding:1px 7px}
+.z-como{display:flex;align-items:center;gap:7px;font-size:12px;color:#1a1205!important;background:#cd9b60;border-radius:20px;padding:4px 13px;text-decoration:none!important;font-weight:600;white-space:nowrap}.z-como b{font-weight:800}
+.z-como svg{width:15px;height:15px;stroke:#1a1205;fill:none;stroke-width:2}.z-como:hover{background:#e7bd87}.z-top-como{border-bottom:2px solid #cd9b60!important}@media(max-width:600px){.z-como-t{display:none}}
 .z-nav.z-out{color:#ed7b77!important}.z-nav.z-out svg{stroke:#ed7b77}
 .z-sign{margin-top:auto;padding:0 10px;font-size:10px;letter-spacing:1.6px;color:#aeb4bc;line-height:1.6}.z-sign b{color:#cd9b60}
 .z-top{position:sticky;top:0;z-index:800;display:flex;align-items:center;gap:12px;padding:9px 22px;background:#141920;border-bottom:1px solid #3c434d;font-family:Montserrat,'Segoe UI',Arial,sans-serif;font-size:13px;color:#f4f4f4}
@@ -323,7 +326,7 @@ IC={'dg':'<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5M8 11h6M11 8v6"/>',
  'up':'<path d="M12 16V4M6 10l6-6 6 6M4 20h16"/>','user':'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
  'key':'<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/>','out':'<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11"/>',
  'inbox':'<path d="M3 13h5l2 3h4l2-3h5M3 13l3-8h12l3 8v7H3z"/>','users':'<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5c2.5.6 4 2.5 4 5.5"/>',
- 'log':'<path d="M4 5h16M4 10h16M4 15h10M4 20h7"/>','target':'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>'}
+ 'log':'<path d="M4 5h16M4 10h16M4 15h10M4 20h7"/>','eye':'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>','target':'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>'}
 def ic(k): return f'<svg viewBox="0 0 24 24" aria-hidden="true">{IC[k]}</svg>'
 SECCIONES=[('res','Resumen','res'),('tl','Línea de tiempo','tl'),('par','Paradas y causas','par'),('ala','Alarmas','ala'),('oee','OEE y producción','oee'),('maq','Por máquina','maq')]
 
@@ -354,7 +357,7 @@ def side_html(u,actual):
     g.append('<div class="z-g"><h4>Datos</h4>'+dat+'</div>')
     if u['rol']=='admin':
         n=n_pendientes(); badge=f'<span class="z-badge">{n}</span>' if n else ''
-        g.append('<div class="z-g"><h4>Administración</h4>'+a('obj','Objetivos de máquinas','target','/#obj')+a('sol','Solicitudes de acceso'+badge,'inbox','/admin#solicitudes')+a('usr','Usuarios','users','/admin#usuarios')+a('reg','Registro de actividad','log','/admin#registro')+'</div>')
+        g.append('<div class="z-g"><h4>Administración</h4>'+a('obj','Objetivos de máquinas','target','/#obj')+a('vista','Ver como usuario','eye','/vista?modo=cliente')+a('sol','Solicitudes de acceso'+badge,'inbox','/admin#solicitudes')+a('usr','Usuarios','users','/admin#usuarios')+a('reg','Registro de actividad','log','/admin#registro')+'</div>')
     g.append('<div class="z-g"><h4>Cuenta</h4>'+a('cta','Mi cuenta','user','/cuenta')+a('clave','Cambiar contraseña','key','/cuenta#clave')+a('salir','Cerrar sesión','out','/salir',cls=' z-out')+'</div>')
     return f'''<nav class="z-side" aria-label="Menú"><a class="z-brand" href="/#res">{logo_img()}<span><b>ZLT <span>REPORT</span></b><small>{APP_SUB}</small></span></a>{"".join(g)}
 <div class="z-sign">POWERED BY <b>JOEL ALBERTI</b><br>ZLT &amp; MONITORING</div></nav>'''
@@ -364,12 +367,14 @@ def top_html(u,grupo,titulo):
     rol=ROLES[u['rol']].split(' ')[0]
     pend=''
     if u['rol']=='admin' and n_pendientes(): pend=f'<a class="z-pend" href="/admin#solicitudes">{n_pendientes()} solicitud{"es" if n_pendientes()>1 else ""} de acceso</a>'
-    return f'''<header class="z-top"><span class="z-burger" role="button" aria-label="Abrir menú"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></span>
+    if u.get('como'):
+        pend='<a class="z-como" href="/vista?modo=admin" title="Estás viendo la web igual que un usuario sin permisos de administrador">'+ic('eye')+'<span class="z-como-t">Vista de usuario · </span><b>Volver a administrador</b></a>'+pend
+    return f'''<header class="z-top{" z-top-como" if u.get("como") else ""}"><span class="z-burger" role="button" aria-label="Abrir menú"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></span>
 <div class="z-crumb" id="zcrumb">{E(grupo)} / <b>{E(titulo)}</b></div><div class="z-sp"></div>{pend}
 <details class="z-user"><summary><span class="z-av">{E(ini)}</span><span class="z-who"><b>{E(u["nombre"])}</b><span>{E(u["usuario"].upper())} · {rol}</span></span></summary>
 <div class="z-menu"><div class="z-mh"><b>{E(u["nombre"])}</b><span>ID SEAT {E(u["usuario"].upper())} · {ROLES[u["rol"]]}</span></div>
 <a class="z-nav" href="/cuenta">{ic('user')}Mi cuenta</a><a class="z-nav" href="/cuenta#clave">{ic('key')}Cambiar contraseña</a>
-{f'<a class="z-nav" href="/admin#solicitudes">{ic("inbox")}Solicitudes de acceso</a>' if u['rol']=='admin' else ''}<a class="z-nav z-out" href="/salir">{ic('out')}Cerrar sesión</a></div></details></header>'''
+{f'<a class="z-nav" href="/admin#solicitudes">{ic("inbox")}Solicitudes de acceso</a>' if u['rol']=='admin' else ''}{f'<a class="z-nav" href="/vista?modo=admin">{ic("eye")}Volver a vista de administrador</a>' if u.get('como') else ''}<a class="z-nav z-out" href="/salir">{ic('out')}Cerrar sesión</a></div></details></header>'''
 
 def page(title,body,extra=''):
     return f'''<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -562,7 +567,7 @@ var rb=document.getElementById('report');if(rb)rb.addEventListener('click',funct
 setInterval(function(){post('/api/latido',{visible:document.visibilityState==='visible'})},30000);
 apply();})();
 </script>'''
-CLIENTE_JS='''<style>#drop,#file,#folderToggle,#clear,.card.dg{display:none!important}</style>
+CLIENTE_JS='''<style>#drop,#file,#folderToggle,#clear,#files,.card.dg{display:none!important}</style>
 <script>["dragover","drop"].forEach(t=>window.addEventListener(t,e=>{e.preventDefault();e.stopPropagation()},true));</script>'''
 def app_html(u):
     """La app (HTML) tal cual, con el menú lateral, la barra superior y el nombre nuevo inyectados."""
@@ -623,6 +628,11 @@ class Handler(BaseHTTPRequestHandler):
         if n>100_000: return {}
         try: return json.loads(self.rfile.read(n) or b'{}')
         except Exception: return {}
+    def vista_cliente(self):
+        c=SimpleCookie()
+        try: c.load(self.headers.get('Cookie',''))
+        except Exception: return False
+        return VISTA_C in c and c[VISTA_C].value=='cliente'
     def cookie_hdr(self,tok,max_age=SESION_MAX):
         return ('Set-Cookie',f'{COOKIE}={tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}')
 
@@ -664,7 +674,13 @@ class Handler(BaseHTTPRequestHandler):
             try: body=collect(sig)
             except Exception as e: body={'ok':False,'error':str(e)}
             return self.js(body)
+        if p=='/vista':                                 # administrador: ver la web como un usuario (cliente) y volver
+            if u['rol']!='admin': return self.go('/')
+            cli=parse_qs(url.query).get('modo',[''])[0]=='cliente'
+            log(u['usuario'],self.ip(),'vista_cliente' if cli else 'vista_admin')
+            return self.go('/#res',[('Set-Cookie',f'{VISTA_C}={"cliente" if cli else "x"}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESION_MAX if cli else 0}')])
         if p in ('/','/index.html'):
+            if u['rol']=='admin' and self.vista_cliente(): u=dict(u,rol='cliente',como=True)
             return self.send(app_html(u).encode('utf-8'),'text/html; charset=utf-8')
         if p.startswith('/3d/') and p[4:] in H3D and (ROOT/H3D[p[4:]][0]).exists():
             return self.send((ROOT/H3D[p[4:]][0]).read_bytes(),'text/html; charset=utf-8')

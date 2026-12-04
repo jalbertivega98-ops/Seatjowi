@@ -245,6 +245,16 @@ a.objlink{color:var(--gold2);text-decoration:none;border-bottom:1px dashed var(-
 .pt-live i{width:8px;height:8px;border-radius:50%;background:var(--ok);animation:ptl 1.4s ease-in-out infinite}@keyframes ptl{50%{opacity:.25}}
 @media(max-width:600px){.pt-tx h2{font-size:16px}}
 @media print{.ptitle{border-color:#999;background:none;position:static;box-shadow:none}}body:not(.z-shell) .ptitle{top:8px}
+/* controles dentro del título (vista de usuario) */
+.pt-ctl{display:none}
+body.pt-dock .bar{display:none}
+body.pt-dock .ptitle{flex-wrap:wrap;row-gap:10px}
+body.pt-dock .pt-ctl{display:flex;flex-wrap:wrap;align-items:end;gap:8px;flex-basis:100%;border-top:1px solid #51453a;padding-top:10px}
+.pt-ctl label{display:flex;flex-direction:column;gap:3px;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+.pt-ctl select{padding:5px 8px;min-width:0;background:#11151a}.pt-ctl #mach{max-width:260px}
+.pt-ctl .shnav button{padding:5px 9px;background:#11151a}.pt-ctl #report{margin-left:auto;padding:6px 12px}
+@media(max-width:600px){body.pt-dock .ptitle{position:static}.pt-ctl label{flex:1 1 40%}.pt-ctl select{width:100%}.pt-ctl #report{margin-left:0;flex:1 1 100%}}
+@media print{.pt-ctl{display:none!important}}
 </style>
 </head>
 <body>
@@ -642,6 +652,17 @@ function periodTitle(day,sh,sel,ms){let d=new Date(dayStart(day)),[a,b]=range(da
  return `<div class="ptitle${live?' live':''}"><div class="pt-cal"><span>${DIAS[d.getDay()].slice(0,3)}</span><b>${d.getDate()}</b><span>${MESES[d.getMonth()].slice(0,3)}</span></div>
   <div class="pt-tx"><h2>${DIAS[d.getDay()]} ${esDay(day)} · <em class="pt-${sh}">${tn[0]}</em></h2><p>${tn[1]}${fin} · ${esc(que)} · ${ms.length} máquina${ms.length>1?'s':''}</p></div>
   ${live?'<span class="pt-live"><i></i>EN CURSO</span>':''}</div>`}
+// Vista de usuario (cliente): los controles de la barra (día, turno, ◀ ▶ AHORA, máquina e informe) van dentro del título del periodo.
+// Los mismos elementos se mueven (no se copian), así conservan sus eventos. Si no hay título (sin datos), vuelven a la barra.
+const PT_DOCK=window.ZLT_ADMIN===false;
+let PT_CTL=null;
+function ptDock(){if(!PT_DOCK)return;
+ if(!PT_CTL){let bar=document.querySelector('.bar');if(!bar)return;PT_CTL={bar,n:[$('day').parentNode,$('shift').parentNode,document.querySelector('.shnav'),$('mach').parentNode,$('report')]}}
+ let pt=document.querySelector('#out .ptitle');
+ if(pt){let box=pt.querySelector('.pt-ctl');if(!box){box=document.createElement('div');box.className='pt-ctl';pt.appendChild(box)}
+  PT_CTL.n.forEach(e=>{if(e.parentNode!==box)box.appendChild(e)});document.body.classList.add('pt-dock')}
+ else{PT_CTL.n.forEach(e=>{if(e.parentNode!==PT_CTL.bar)PT_CTL.bar.appendChild(e)});document.body.classList.remove('pt-dock')}}
+if(PT_DOCK)new MutationObserver(ptDock).observe($('out'),{childList:true});
 // periodo anterior: turno anterior (TM → TN del día anterior) o día anterior
 function prevPeriod(day,sh){let pd=dayKey(dayStart(day)-12*H);if(sh==='ALL')return [pd,'ALL'];return sh==='TM'?[pd,'TN']:[day,sh==='TT'?'TM':'TT']}
 // resumen de un periodo para unas máquinas (para las comparativas de las fichas)
