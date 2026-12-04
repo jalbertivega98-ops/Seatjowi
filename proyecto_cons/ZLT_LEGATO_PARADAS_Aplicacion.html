@@ -791,10 +791,11 @@ function diagCard(ms,day,sh,a,b){
  html+=`<details class="dgd"><summary>Cómo se calcula el diagnóstico</summary><div class="note" style="padding:6px 0">
   Flujo de cada línea: <b>granalladora ALJU → pórtico → MAG → cinta de salida → lavadora Bautermic</b>. Cada minuto que una MAG no trabaja se pasa a piezas con su ciclo ideal (8 h / objetivo de la MAG: ${objTxt('MGH')}, ${objTxt('GGH')}).<br>
   <b>Paradas propias de la MAG</b>: fallo, emergencia, circuito de protección, manual y arranque desconectado.<br>
+  Los pórticos no producen (llevan las piezas de la ALJU a las MAG), pero si fallan las MAG se quedan esperando pieza: por eso cuentan como causa.<br>
   <b>Sin pieza</b> (Logística entrada de la MAG) se achaca, por este orden: al <b>pórtico</b> si estaba parado (fallo, emergencia, manual…), a la <b>ALJU</b> si estaba parada, a "el pórtico tampoco tenía pieza" si el pórtico estaba en Logística entrada, y si no, a "pórtico atendiendo otra MAG".<br>
   <b>Cinta llena</b> (Logística salida de la MAG) se achaca a la <b>lavadora Bautermic</b> si estaba parada, luego al pórtico parado, al pórtico lleno, y si no, a otros.<br>
   Se cuenta como causa la parada de la otra máquina y los ${DG_MARGIN/6e4} minutos siguientes a que vuelva a arrancar (lo que tarda en volver a llegar o salir pieza).<br>
-  <b>ALJU</b>: "piezas no granalladas" = minutos parada × su ritmo real (mediana de piezas por hora trabajando en los turnos cargados). Si hay pulmón de piezas granalladas, una parada de la ALJU no se nota en las MAG: por eso se muestran las dos cifras.<br>
+  <b>ALJU</b>: "piezas no granalladas" = minutos parada × su ritmo real (mediana de piezas por hora trabajando en los turnos cargados). Si hay pulmón de piezas granalladas, o se granalla en otra granalladora y se traen las piezas, una parada de la ALJU no se nota en las MAG: por eso se muestran las dos cifras y solo se culpa a la ALJU cuando la MAG estaba de verdad sin pieza.<br>
   <b>Ritmo y microparadas</b> = objetivo − piezas hechas − piezas perdidas por paradas: la MAG estaba trabajando pero no al ciclo ideal.<br>
   <b>Flujo y cuello de botella</b>: capacidad de cada etapa = su objetivo por turno escalado al periodo (MAG: suma de sus objetivos; los pórticos no tienen objetivo y no entran). La ALJU sin objetivo usa su ritmo real. La etapa con menos capacidad que lo que piden las MAG es el cuello de botella.</div></details></div>`;
  return html}
@@ -815,8 +816,9 @@ function dgText(d,gs,gap){const pz=x=>Math.round(x).toLocaleString('es');let t=[
  let worst=d.mags.map(r=>[r,DG_OWN.reduce((s,k)=>s+r.pzl['m_'+k],0)]).sort((p,q)=>q[1]-p[1])[0];
  if(worst&&worst[1]>=5){let k=DG_OWN.map(k=>[k,worst[0].min['m_'+k]]).sort((p,q)=>q[1]-p[1])[0];t.push(`La MAG que más pierde por sus propias paradas es <b>${label(worst[0].id)}</b>: ${pz(worst[1])} pzs, sobre todo por ${META.get(k[0]).n.toLowerCase()} (${fmtMin(k[1])}).`)}
  let wp=d.P.filter(p=>p.has).sort((p,q)=>q.lost-p.lost)[0];if(wp&&wp.lost>=5)t.push(`<b>${wp.name}</b> deja sin trabajar a sus MAG el equivalente a ${pz(wp.lost)} pzs.`);
- if(d.A){if(d.A.own>=10&&d.A.magPz<Math.max(3,(d.A.noHechas||0)*.15))t.push(`La ALJU estuvo parada ${fmtMin(d.A.own)} pero las MAG apenas lo notaron (${pz(d.A.magPz)} pzs): el pulmón de piezas granalladas aguantó.`);
-  else if(d.A.magPz>=5)t.push(`Las paradas de la ALJU dejaron a las MAG sin pieza: ${pz(d.A.magPz)} pzs perdidas en la línea.`)}
+ if(d.A){if(d.A.own>=10&&d.A.magPz<Math.max(3,(d.A.noHechas||0)*.15))t.push(`La ALJU estuvo parada ${fmtMin(d.A.own)} pero las MAG apenas lo notaron (${pz(d.A.magPz)} pzs): el pulmón de piezas granalladas o las piezas granalladas en otra granalladora cubrieron la parada.`);
+  else if(d.A.magPz>=5)t.push(`Las paradas de la ALJU dejaron a las MAG sin pieza: ${pz(d.A.magPz)} pzs perdidas en la línea.`);
+  if(d.A.pz!=null&&T.pz>d.A.pz*1.05+5)t.push(`Las MAG mecanizaron ${pz(T.pz)} pzs y la ALJU granalló ${pz(d.A.pz)}: ${pz(T.pz-d.A.pz)} vinieron del pulmón o de otra granalladora.`)}
  if(d.V&&d.V.magPz>=5)t.push(`La lavadora Bautermic estuvo parada ${fmtMin(d.V.own)} y llenó la cinta de las MAG: ${pz(d.V.magPz)} pzs perdidas.`);
  else if(d.V&&d.V.own>=10)t.push(`La lavadora estuvo parada ${fmtMin(d.V.own)} sin llegar a bloquear las MAG de forma apreciable.`);
  if((T.pzl.ritmo||0)>gap*.3)t.push(`Una parte grande (${pz(T.pzl.ritmo)} pzs) es ritmo: las MAG trabajaban pero más lento que el ciclo ideal, o con microparadas que LEGATO no registra.`);
