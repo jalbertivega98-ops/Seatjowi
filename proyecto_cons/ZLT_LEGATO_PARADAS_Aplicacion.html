@@ -208,6 +208,31 @@ a.objlink{color:var(--gold2);text-decoration:none;border-bottom:1px dashed var(-
 .burn{width:100%;height:120px;display:block;margin-top:14px}
 #out.anim>.card,#out.anim>.grid2,#out.anim>.tiles{animation:fadeup .35s ease both}@keyframes fadeup{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* alarmas */
+.al .dgh{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.al-h{font-size:10.5px;font-weight:400;color:var(--muted)}
+.al-k{display:grid;grid-template-columns:1.1fr 1.6fr .8fr 1fr;gap:10px;margin:4px 0 14px}@media(max-width:1000px){.al-k{grid-template-columns:1fr 1fr}}
+.al-k>div{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:10px 12px;min-width:0}.al-k span{display:block;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.7px}
+.al-k b{display:block;font-size:22px;margin-top:3px;font-variant-numeric:tabular-nums}.al-k b.al-kt{font-size:13.5px;line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.al-k em{display:block;font-style:normal;font-size:11px;color:var(--muted);margin-top:2px}.al-k small{display:block;font-size:10.5px;color:var(--muted);margin-top:4px}
+.al-pb{height:7px;border-radius:4px;background:#14181e;margin-top:7px;overflow:hidden}.al-pb i{display:block;height:100%;background:linear-gradient(90deg,#ed7b77,#f1c596);border-radius:4px}
+.al-fbar{display:flex;height:14px;border-radius:7px;overflow:hidden;gap:2px;background:#14181e}.al-fbar i{min-width:3px}
+.al-fleg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:11px;color:var(--muted);margin:7px 0 6px}.al-fleg i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}.al-fleg b{color:var(--ink);font-weight:600}
+.al-cols.wide{grid-template-columns:1fr!important}.al-cols{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;margin-top:6px}@media(max-width:1150px){.al-cols{grid-template-columns:1fr}}
+.al-r{border:1px solid transparent;border-radius:8px}.al-r[open]{border-color:var(--line);background:#181d24;margin:4px 0}
+.al-r summary{list-style:none;display:grid;grid-template-columns:22px minmax(0,1.3fr) minmax(70px,1fr) 92px;gap:10px;align-items:center;padding:7px 6px;border-radius:8px;cursor:pointer}
+.al-r summary::-webkit-details-marker{display:none}.al-r summary:hover{background:var(--panel2)}
+.al-i{width:22px;height:22px;border-radius:50%;background:var(--panel2);border:1px solid var(--line);display:grid;place-items:center;font-size:10.5px;font-weight:700;color:var(--gold2)}
+.al-r:nth-of-type(-n+3) .al-i{background:var(--gold);color:#141920;border-color:var(--gold)}
+.al-t{min-width:0}.al-t b{display:block;font-size:12px;font-weight:600;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.al-r[open] .al-t b{white-space:normal}.al-t em{font-style:normal;font-size:10px;color:var(--muted)}
+.al-t small{display:flex;align-items:center;flex-wrap:wrap;gap:4px;font-size:10px;color:var(--muted);margin-top:2px}.al-t small>i{width:8px;height:8px;border-radius:2px}
+.al-m{background:#26303a;border-radius:6px;padding:0 5px;color:#dce3ea}
+.al-b{height:14px;background:#14181e;border-radius:4px;overflow:hidden}.al-bar{display:flex;height:100%;border-radius:4px;overflow:hidden;min-width:3px}
+.al-v{text-align:right}.al-v b{display:block;font-size:13px}.al-v small{font-size:10px;color:var(--muted)}
+.al-d{padding:0 10px 10px 38px}.al-d table{font-size:11.5px}
+.al-hm{display:grid;grid-template-columns:96px repeat(var(--n),minmax(0,1fr)) 52px;gap:2px;align-items:center;font-size:10px}
+.al-hm>i{height:20px;border-radius:3px;font-style:normal;font-weight:700;color:#fff;display:grid;place-items:center;font-size:9.5px;border:1px solid #232a33}
+.al-hh{text-align:center;color:var(--muted)}.al-hn{color:var(--ink);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.al-hn i{display:inline-block;width:7px;height:7px;border-radius:2px;margin-right:4px}.al.byal .al-hm{grid-template-columns:170px repeat(var(--n),minmax(0,1fr)) 52px}.al-hm>b{text-align:right;font-size:10.5px;color:var(--warn)}
+.al-hl{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:10.5px;color:var(--muted);margin-top:8px}.al-hl i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 </style>
 </head>
 <body>
@@ -672,9 +697,7 @@ function render(){
  html+=`<div class="card"><h2>Indicadores de LEGATO</h2><div class="sub">${ms.length===1?'Por turno y total del día.':'Una fila por instalación'+(shs.length>1?', día completo':', turno '+sh)+'.'} Piezas, avería y logística son la suma de los turnos; OEE, disponibilidad, rendimiento y calidad, la media de los turnos. Pasa el ratón por un valor para ver cada turno.</div><div class="scroll"><table><tr><th>${ms.length===1?'Turno':'Instalación'}</th><th class="r">% trab. (calc.)</th><th class="r">Piezas</th><th class="r">OEE</th><th class="r">Disp.</th><th class="r">Disp. téc.</th><th class="r">Rend.</th><th class="r">Calidad</th><th class="r">Avería min</th><th class="r">Log. entrada min</th><th class="r">Log. salida min</th></tr>${kp}</table></div></div>`;
  // alarmas
  let hasAl=ms.some(id=>DATA.machines.get(id).alarms.length);
- if(hasAl){let ar=alarmRank(ms,a,b),expl=0;
-  for(let id of ms){let m=DATA.machines.get(id);let al=union(m.alarms.map(x=>[x.a,x.b]));expl+=overlap(al,clip(m.seg,a,b).filter(s=>s[2]!=='TRAB').map(s=>[s[0],s[1]]))/6e4}
-  html+=`<div class="card"><h2>Alarmas: por qué para</h2><div class="sub">Ordenadas por minutos de parada que coinciden con la alarma activa. ${fmtMin(expl)} de las ${fmtMin(T.stop)} de parada (${T.stop?(expl/T.stop*100).toFixed(0):0}%) tienen alguna alarma activa; el resto (logística, puerta abierta, manual…) no genera alarma.</div><div class="scroll"><table><tr><th>Alarma</th><th class="r">Veces</th><th class="r">Activa</th><th class="r">Parada coincidente</th><th>Durante</th><th>Primera</th></tr>${ar.slice(0,30).map(r=>`<tr><td>${r.text}${ms.length>1?' <span style="color:var(--muted)">· '+[...r.machs].map(label).join(', ')+'</span>':''}</td><td class="r">${r.n}</td><td class="r">${fmtMin(r.act)}</td><td class="r"><b>${r.stop>=.5?fmtMin(r.stop):'-'}</b></td><td>${Object.entries(r.causes).sort((p,q)=>q[1]-p[1]).slice(0,2).map(([k])=>`<span class="dot" style="background:${META.get(k).c}"></span>${META.get(k).n}`).join(' ')}</td><td>${hhmm(r.first)}</td></tr>`).join('')}</table></div></div>`}
+ if(hasAl)html+=alarmCard(ms,a,b,T);
  // episodios
  let eps=Object.values(T.by).flatMap(o=>o.ep).sort((x,y)=>(y[1]-y[0])-(x[1]-x[0]));
  html+=`<div class="card"><h2>Paradas, de más larga a más corta</h2><div class="sub">${eps.length} paradas · se muestran las 40 primeras</div><div class="scroll"><table><tr>${ms.length>1?'<th>Máquina</th>':''}<th>Estado</th><th>Turno</th><th>Inicio</th><th>Fin</th><th class="r">Duración</th>${hasAl?'<th>Alarmas</th>':''}</tr>${eps.slice(0,40).map(e=>{let mid=e[3]||ms[0],tx=hasAl?alarmsIn(DATA.machines.get(mid),e[0],e[1]):[];return `<tr>${ms.length>1?`<td>${label(mid)}</td>`:''}<td><span class="dot" style="background:${META.get(e[2]).c}"></span>${META.get(e[2]).n}</td><td>${shiftOf(e[0])}</td><td>${hhmmss(e[0])}</td><td>${hhmmss(e[1])}</td><td class="r">${fmtMin((e[1]-e[0])/6e4)}</td>${hasAl?`<td style="font-size:11px;color:${tx.length?'var(--ink)':'var(--muted)'}">${tx.length?tx.slice(0,3).join(' · ')+(tx.length>3?' (+'+(tx.length-3)+')':''):'sin alarma'}</td>`:''}</tr>`}).join('')}</table></div></div>`;
@@ -689,6 +712,72 @@ function render(){
  html+=`<div class="card" id="cmpcard"></div>`;
  $('out').innerHTML=html;renderMap();renderTimeline();renderCompare()}
 
+// ---------- Alarmas: vista visual (resumen, familias, ranking de las que más paran, mapa máquina × hora y tabla) ----------
+const AL_FAM=[
+ {k:'gra',n:'Granallado (abrasivo, turbinas)',c:'#c9a26b',re:/abrasivo|bigbag|turbina|granall|tolva|polvo/},
+ {k:'mto',n:'Mantenimiento preventivo',c:'#8bc4a8',re:/mantenimiento|preventiv/},
+ {k:'seg',n:'Puertas / seguridad',c:'#f0883e',re:/puerta|seguridad|emergenc|barrera|protecci|cerrad|setas?\b/},
+ {k:'ele',n:'Eléctrico / drives',c:'#ffa657',re:/\bdrives?\b|voltage|voltaje|alimentaci|magneto|termic|electric|fusible|suministro/},
+ {k:'ope',n:'Modo / operación',c:'#bc8cff',re:/puesta a punto|vaciado|operador|conectar maquina|apagar maquina|encender|avance = 0|monitoreo|no esta lista|calentamiento/},
+ {k:'herr',n:'Herramienta',c:'#e3b341',re:/herramienta|\bhta\b|cuchilla|broca|fresa|desgaste|rotura|plaquita|carrusel/},
+ {k:'eje',n:'Ejes / husillo',c:'#ff7b72',re:/\beje\b|ejes|husillo|spindle|accionamiento|servo|motor/},
+ {k:'suj',n:'Sujeción / pieza',c:'#d2a8ff',re:/sujeci|utillaje|garra|amarre|pinza|pieza/},
+ {k:'fl',n:'Fluidos (MQL, aire, refrigeración)',c:'#58a6ff',re:/mql|aceite|aire|presi|hidr|refriger|filtro|taladrina|lubric|neblina|nivel|anticongel|flujo/},
+ {k:'sen',n:'Sensores',c:'#7ee787',re:/sensor|detector|iniciador|final de carrera|encoder|pokayoke|poka/},
+ {k:'log',n:'Carga / transfer / viruta',c:'#cd9b60',re:/transfer|trasfer|cinta|robot|p[oó]rtico|carga|descarga|entrada|salida|rebaba|viruta/},
+ {k:'sis',n:'Control CNC / comunicación',c:'#a5b4c3',re:/comunic|connection|\bbus\b|profinet|plc|\bnc\b|nck|canal|programa|parametr|software|sistema|meldung|datos/},
+ {k:'otr',n:'Otras',c:'#6e7681',re:/./}];
+const alFam=t=>{t=norm(t);return AL_FAM.find(f=>f.re.test(t))};
+const AL_OPEN=new Set();   // filas desplegadas (se mantienen al refrescar cada 30 s)
+function alarmCard(ms,a,b,T){
+ const two=new Set(ms.map(id=>id.split('-')[0])).size>1,sn=id=>(two?id.split('-')[0]+' ':'')+shortName(id).replace(/^MAG /,'');
+ let ar=alarmRank(ms,a,b);if(!ar.length)return `<div class="card"><h2>Alarmas: por qué para</h2><div class="sub">No hay alarmas en el periodo elegido.</div></div>`;
+ let end=Math.min(b,Date.now()),expl=0,ids=ms.filter(id=>DATA.machines.get(id).alarms.some(x=>x.a<b&&x.b>a));
+ const stopIv=id=>clip(DATA.machines.get(id).seg,a,b).filter(s=>s[2]!=='TRAB').map(s=>[s[0],s[1]]);
+ for(let id of ms){let m=DATA.machines.get(id);expl+=overlap(union(m.alarms.map(x=>[Math.max(x.a,a),Math.min(x.b,b)]).filter(x=>x[1]>x[0])),stopIv(id))/6e4}
+ let nTot=ar.reduce((t,r)=>t+r.n,0),stopTot=ar.reduce((t,r)=>t+r.stop,0);
+ // familias
+ let fam=new Map();for(let r of ar){let f=alFam(r.text);let o=fam.get(f.k)||{f,stop:0,n:0};o.stop+=r.stop;o.n+=r.n;fam.set(f.k,o);r.fam=f}
+ let fams=[...fam.values()].sort((p,q)=>q.stop-p.stop||q.n-p.n),fT=fams.reduce((t,x)=>t+x.stop,0)||1;
+ let famBar=`<div class="al-fbar">${fams.filter(x=>x.stop>=.5).map(x=>`<i style="flex:${x.stop};background:${x.f.c}" data-tip="${x.f.n}: ${fmtMin(x.stop)} de parada · ${x.n} veces"></i>`).join('')}</div>
+  <div class="al-fleg">${fams.map(x=>`<span><i style="background:${x.f.c}"></i>${x.f.n} <b>${x.stop>=.5?fmtMin(x.stop):x.n+'×'}</b></span>`).join('')}</div>`;
+ // ranking (Pareto) de las que más paran
+ let top=ar.filter(r=>r.stop>=.5).slice(0,12),mx=Math.max(1,...top.map(r=>r.stop)),acc=0;
+ const occ=r=>{let t0=r.text.split(' | ')[0],o=[];for(let id of ms){let m=DATA.machines.get(id),si=null;for(let al of m.alarms){if(al.b<=a||al.a>=b||al.text!==t0)continue;si=si||stopIv(id);let x=Math.max(al.a,a),y=Math.min(al.b,b);o.push({id,x,y,st:overlap([[x,y]],si)/6e4})}}return o.sort((p,q)=>q.st-p.st||p.x-q.x)};
+ let rows=top.map((r,i)=>{acc+=r.stop;let key=r.text,cs=Object.entries(r.causes).sort((p,q)=>q[1]-p[1]),o=AL_OPEN.has(key)?occ(r):null;
+  return `<details class="al-r" data-k="${esc(key)}"${o?' open':''}><summary><span class="al-i">${i+1}</span><span class="al-t"><b>${esc(r.text.split(' | ')[0])}</b>${r.text.includes(' | ')?` <em>+${r.text.split(' | ').length-1} iguales</em>`:''}<small><i style="background:${r.fam.c}"></i>${r.fam.n}${ms.length>1?' · '+[...r.machs].map(id=>`<span class="al-m">${sn(id)}</span>`).join(''):''}</small></span>
+   <span class="al-b"><span class="al-bar" style="width:${r.stop/mx*100}%">${cs.map(([k,v])=>`<i style="flex:${v};background:${META.get(k).c}" data-tip="${META.get(k).n}: ${fmtMin(v)}"></i>`).join('')}</span></span>
+   <span class="al-v"><b>${fmtMin(r.stop)}</b><small>${r.n}× · ${Math.round(acc/(stopTot||1)*100)}% acum.</small></span></summary><div class="al-d" data-k="${esc(key)}">${o?alOcc(o):''}</div></details>`}).join('');
+ // mapa máquina × hora: minutos de parada con alarma activa
+ let hrs=[];for(let t=a;t<end;t+=H)hrs.push(t);
+ let heat=ids.map(id=>{let m=DATA.machines.get(id),si=stopIv(id),cells=hrs.map(t=>{let w=ivInter(si,[[t,t+H]]),best=null,bv=0,tot=0;let byT=new Map();
+   for(let al of m.alarms){if(al.b<=t||al.a>=t+H)continue;let v=overlap([[Math.max(al.a,t),Math.min(al.b,t+H)]],w);if(v<=0)continue;byT.set(al.text,(byT.get(al.text)||0)+v)}
+   for(let [k,v] of byT)if(v>bv){bv=v;best=k}tot=overlap(union(m.alarms.filter(al=>al.a<t+H&&al.b>t).map(al=>[Math.max(al.a,t),Math.min(al.b,t+H)])),w)/6e4;return {t,v:tot,best,n:m.alarms.filter(al=>al.a>=t&&al.a<t+H).length}});
+  return {id,cells,sum:cells.reduce((s,c)=>s+c.v,0)}}).sort((p,q)=>q.sum-p.sum);
+ let byAl=ids.length===1;
+ if(byAl){let id=ids[0],m=DATA.machines.get(id),si=stopIv(id);
+  heat=top.slice(0,10).map(r=>{let t0=r.text.split(' | ')[0],iv=union(m.alarms.filter(al=>al.text===t0&&al.a<b&&al.b>a).map(al=>[Math.max(al.a,a),Math.min(al.b,b)]));
+   let cells=hrs.map(t=>{let w=ivInter(si,[[t,t+H]]),v=overlap(ivInter(iv,[[t,t+H]]),w)/6e4,n=m.alarms.filter(al=>al.text===t0&&al.a>=t&&al.a<t+H).length;return {t,v,n,best:null}});
+   return {id,al:t0,fam:r.fam,cells,sum:cells.reduce((s,c)=>s+c.v,0)}})}
+ let hm=`<div class="al-hm" style="--n:${hrs.length}"><div></div>${hrs.map(t=>`<span class="al-hh">${new Date(t).getHours()}</span>`).join('')}<span></span>
+  ${heat.map(h=>`<div class="al-hn" data-tip="${h.al?esc(h.al):label(h.id)}">${h.al?`<i style="background:${h.fam.c}"></i>${esc(h.al)}`:sn(h.id)}</div>${h.cells.map(c=>`<i style="background:${c.v>=.5?`rgba(237,123,119,${Math.min(1,.18+c.v/40)})`:c.n?'rgba(227,210,111,.09)':'transparent'}" data-tip="${h.al?esc(h.al).slice(0,70):label(h.id)} · ${hhmm(c.t)}–${hhmm(c.t+H)}: ${c.v>=.5?fmtMin(c.v)+' parada con alarma':'sin parada con alarma'}${c.n?' · '+c.n+' alarma(s)':''}${c.best?' · sobre todo: '+esc(c.best).slice(0,80):''}">${c.v>=1?Math.round(c.v):''}</i>`).join('')}<b>${h.sum>=.5?fmtMin(h.sum):'-'}</b>`).join('')}</div>
+  <div class="al-hl"><span><i style="background:rgba(237,123,119,.35)"></i>poca parada con alarma</span><span><i style="background:rgba(237,123,119,1)"></i>40 min o más en esa hora</span><span><i style="background:rgba(227,210,111,.3)"></i>alarma sin parada</span><span>el número = minutos</span></div>`;
+ let pct=T.stop?Math.round(expl/T.stop*100):0,t1=top[0];
+ return `<div class="card al${byAl?' byal':''}"><h2>Alarmas: por qué para</h2><div class="sub">Qué alarmas estaban activas mientras las máquinas estaban paradas, cuánto tiempo y dónde. Se relaciona con una parada toda alarma activa entre 30 s antes del inicio y el final.</div>
+ <div class="al-k">
+  <div><span>Parada con alarma</span><b>${fmtMin(expl)}</b><em>de ${fmtMin(T.stop)} de parada</em><div class="al-pb"><i style="width:${pct}%"></i></div><small>${pct}% · el resto (logística, puertas, manual…) no genera alarma</small></div>
+  <div><span>La que más para</span><b class="al-kt">${t1?esc(t1.text.split(' | ')[0]):'—'}</b><em>${t1?fmtMin(t1.stop)+' · '+t1.n+' veces · '+[...t1.machs].map(sn).join(', '):''}</em></div>
+  <div><span>Alarmas</span><b>${nTot}</b><em>${ar.length} distintas en ${ids.length} máquina${ids.length>1?'s':''}</em></div>
+  <div><span>Familia que más para</span><b style="color:${fams[0].f.c}">${fams[0].f.n}</b><em>${fmtMin(fams[0].stop)} (${Math.round(fams[0].stop/fT*100)}% de la parada con alarma)</em></div></div>
+ <h3 class="dgh">Por familia</h3>${famBar}
+ <div class="al-cols${hrs.length>12?' wide':''}"><div><h3 class="dgh">Las que más paran <span class="al-h">barra = minutos de parada, coloreada por el estado de la máquina · haz clic para ver cada vez</span></h3>${rows||'<div class="sub">Ninguna alarma coincide con paradas.</div>'}</div>
+ <div><h3 class="dgh">${byAl?'Cuándo':'Cuándo y dónde'} <span class="al-h">minutos de parada con alarma por ${byAl?'alarma':'máquina'} y hora</span></h3>${hm}</div></div>
+ <details class="dgd"><summary>Tabla completa (${ar.length} alarmas)</summary><div class="scroll"><table><tr><th>Alarma</th><th>Familia</th><th class="r">Veces</th><th class="r">Activa</th><th class="r">Parada coincidente</th><th>Durante</th><th>Primera</th></tr>${ar.slice(0,60).map(r=>`<tr><td>${esc(r.text)}${ms.length>1?' <span style="color:var(--muted)">· '+[...r.machs].map(label).join(', ')+'</span>':''}</td><td><span class="dot" style="background:${r.fam.c}"></span>${r.fam.n}</td><td class="r">${r.n}</td><td class="r">${fmtMin(r.act)}</td><td class="r"><b>${r.stop>=.5?fmtMin(r.stop):'-'}</b></td><td>${Object.entries(r.causes).sort((p,q)=>q[1]-p[1]).slice(0,2).map(([k])=>`<span class="dot" style="background:${META.get(k).c}"></span>${META.get(k).n}`).join(' ')}</td><td>${hhmm(r.first)}</td></tr>`).join('')}</table></div></details></div>`}
+function alOcc(o){return `<table><tr><th>Máquina</th><th>Inicio</th><th>Fin</th><th class="r">Activa</th><th class="r">Parada</th></tr>${o.slice(0,25).map(x=>`<tr><td>${label(x.id)}</td><td>${hhmmss(x.x)}</td><td>${hhmmss(x.y)}</td><td class="r">${fmtMin((x.y-x.x)/6e4)}</td><td class="r">${x.st>=.5?'<b>'+fmtMin(x.st)+'</b>':'-'}</td></tr>`).join('')}</table>${o.length>25?`<div class="sub">y ${o.length-25} más</div>`:''}`}
+document.addEventListener('toggle',e=>{let d=e.target;if(!d.classList||!d.classList.contains('al-r'))return;let k=d.dataset.k;
+ if(d.open){AL_OPEN.add(k);let box=d.querySelector('.al-d');if(box&&!box.innerHTML&&REP){let r=alarmRank(REP.ms,REP.a,REP.b).find(x=>x.text===k);if(r){let t0=r.text.split(' | ')[0],o=[];
+   for(let id of REP.ms){let m=DATA.machines.get(id),si=clip(m.seg,REP.a,REP.b).filter(s=>s[2]!=='TRAB').map(s=>[s[0],s[1]]);for(let al of m.alarms){if(al.b<=REP.a||al.a>=REP.b||al.text!==t0)continue;let x=Math.max(al.a,REP.a),y=Math.min(al.b,REP.b);o.push({id,x,y,st:overlap([[x,y]],si)/6e4})}}
+   box.innerHTML=alOcc(o.sort((p,q)=>q.st-p.st||p.x-q.x))}}}else AL_OPEN.delete(k)},true);
 // ---------- Diagnóstico causa-efecto de la línea ----------
 // Flujo de cada línea: granalladora ALJU → pórtico → MAG → cinta de salida → lavadora Bautermic.
 // Para cada MAG se reparte el tiempo que le falta pieza (Logística entrada) y el que tiene la cinta llena (Logística salida)
