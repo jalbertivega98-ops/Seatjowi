@@ -15,6 +15,7 @@ VERSION RED: escucha en 0.0.0.0:8081, accesible desde otros PCs de la red de pla
 - Menú lateral con las secciones de la app, Mi cuenta, Cambiar contraseña y Cerrar sesión (se inyecta al servir el HTML).
 - Objetivos de máquinas (piezas por turno de 8 h de MAG, ALJU, lavadoras y Elwema; los pórticos no llevan): los fija el admin en la web (/#obj),
   se guardan en ADMIN/objetivos.json con historial y la app los usa para OEE, Rendimiento y Diagnóstico.
+- Versión: lista VERSIONES (más abajo). La web la enseña en el menú lateral y al hacer clic abre el registro de cambios.
 """
 import io, json, socket, sys, threading, webbrowser, zipfile
 from pathlib import Path
@@ -175,6 +176,88 @@ def n_admins(): return sum(1 for u in USERS.values() if u['rol']=='admin' and u[
 
 # ---------------------------- páginas HTML ----------------------------
 APP_NOMBRE='ZLT Report'; APP_SUB='Aluminio 5NP'
+
+# ---------------------------- versión y registro de cambios ----------------------------
+# Al hacer un cambio: añade una entrada ARRIBA del todo con el número siguiente. La web muestra la primera.
+VERSIONES=[
+ ('25','10/12/2026','Número de versión y registro de cambios',[
+   'Número de versión visible en el menú lateral, en la pantalla de acceso y en el pie de la app.',
+   'Al hacer clic en el número se abre este registro con lo que se ha hecho en cada versión.',
+   'Producción (proyecto_prod) y consolidación (proyecto_cons) quedan con la misma versión en GitHub.']),
+ ('24','09/12/2026','Elwema GGH y MGH',[
+   'La producción de la línea es la salida de la Elwema: piezas buenas (Producción Real) y malas (Producción NOK).',
+   'Fichas «Piezas OK línea» y «Calidad línea»; tarjeta «Producción de la línea» por línea, turno y hora.',
+   'Elwema en OEE (calidad real si tiene objetivo), diagnóstico (cinta llena por la Elwema), mapa 2D/3D e informe.',
+   'Los contadores de la Elwema se reinician a deshoras: las piezas se cuentan por subidas del contador.',
+   'La Elwema admite objetivo en Administración > Objetivos de máquinas.']),
+ ('23','07/12/2026','Mapa de la línea: transporte EWAB y piezas',[
+   'El EWAB llega de la ALJU a la zona de carga y sale de la de descarga; entre medias solo trabaja el pórtico.',
+   'Ciclo del pórtico carga → MAG → descarga de 2 en 2 y piezas MGH/GGH con su forma, solo en el mapa 3D.',
+   'El EWAB pasa recto por dentro de la celda Elwema y de la Renishaw.']),
+ ('22','04/12/2026','Alarmas visuales, título fijo y vista de usuario',[
+   'Alarmas: resumen, familias, ranking desplegable con barras por estado y mapa de calor máquina × hora.',
+   'Título fijo con día de la semana, fecha y turno que se está viendo.',
+   'Usuarios: los controles (día, turno, ◀ ▶ AHORA, máquina, informe) dentro del recuadro del día.',
+   'Administración > «Ver como usuario», con botón dorado para volver a administrador.']),
+ ('21','04/12/2026','Objetivos por máquina y cuello de botella',[
+   'Objetivo de piezas por turno de cada MAG, ALJU y lavadora editable desde la web, con historial (ADMIN/objetivos.json).',
+   'Los pórticos no llevan objetivo de producción.',
+   'Diagnóstico: bloque «Flujo y cuello de botella» y piezas de MAG que vienen del pulmón o de otra granalladora.',
+   'Fichas de cumplimiento y OEE con anillo y ▲▼ frente al turno anterior; ◀ ▶ AHORA y teclas; producción con objetivo por hora.']),
+ ('20','03/12/2026','Diagnóstico de la línea',[
+   'Sección «Diagnóstico» (solo administradores): causa-efecto por turno ALJU → pórtico → MAG → cinta → lavadora.',
+   'Corregido: un único «false» inicial ya no se toma como parada desde el inicio si la máquina hizo piezas.']),
+ ('19','03/12/2026','Un CSV con todas las máquinas, ALJU y lavadoras',[
+   'Se puede cargar un solo export de LEGATO con todas las máquinas (se reconocen por su ID).',
+   'Nuevas máquinas: granalladoras ALJU y lavadoras Bautermic (estados, alarmas y color en el 3D).',
+   'Avisos de cobertura en una sola línea plegable y selección de varias máquinas a la vez.']),
+ ('18','03/12/2026','ZLT Report: nuevo diseño y acceso',[
+   'Nuevo nombre ZLT Report (Aluminio 5NP), menú lateral y barra superior con Mi cuenta y Cerrar sesión.',
+   'Acceso con ID SEAT y «Solicitar acceso» con aviso por correo; el administrador aprueba en el panel.',
+   'Línea 3D de fondo en las pantallas de acceso.',
+   'Panel admin: tiempo en la app y consultas por persona.']),
+ ('17','02/12/2026','Autoactualización y entornos',[
+   'El servidor se reinicia solo al cambiar paradas_servidor.py (mismo puerto, sin echar a nadie) y se rearranca si se para.',
+   'Repositorio ordenado en producción (proyecto_prod) y consolidación (proyecto_cons, puerto 8090).']),
+ ('16','01/12/2026','Servidor en red con usuarios',[
+   'Servidor en red para toda la planta (PC 10.201.221.163) con Python portable.',
+   'Inicio de sesión, roles administrador / cliente (solo consulta) y Panel admin con usuarios y registro de accesos.']),
+ ('15','18/11/2026','Mapa: colorear por disponibilidad y rendimiento',[
+   'Colorear por Disponibilidad, Disponibilidad técnica, Disponibilidad logística entrada/salida y Rendimiento.',
+   'Selector de periodo en el mapa (TM/TT/TN/Día) y aviso de turnos sin datos o en curso.']),
+ ('14','18/11/2026','OEE',[
+   'OEE = Disponibilidad × Rendimiento × Calidad, con objetivos MGH 123 y GGH 105 piezas por turno; Calidad 100 % en las MAG.',
+   'Ficha y tarjeta de OEE por máquina y turno, también en Comparar, mapa e informe.']),
+ ('13','09/11/2026','Mapa 3D nuevo',[
+   'Mapa 3D con chapitas, MAG teñidas, panel «Dónde mirar» con las 4 peores y ficha al pasar el ratón.']),
+ ('12','02/11/2026','Mapa de la línea',[
+   'Tarjeta «Mapa de la línea» en 3D según el plano de planta, con plano 2D de respaldo; clic en una máquina para ver el detalle.']),
+ ('10','02/11/2026','Señales repetidas de LEGATO',[
+   'Un «false» al principio cuenta como activo desde el inicio salvo que el siguiente también sea «false».']),
+ ('9','30/10/2026','CSV guardados con Excel',[
+   'Se leen bien los CSV abiertos y guardados con Excel (VERDADERO/FALSO, tabuladores y acentos rotos).']),
+ ('8','30/10/2026','Subir arrastrando',[
+   'Los ficheros arrastrados a la web se guardan en DATOS_PARADAS.']),
+ ('7','30/10/2026','Modo carpeta',[
+   'INICIAR_PARADAS.bat + paradas_servidor.py: la web lee sola los CSV y ZIP de DATOS_PARADAS y avisa si faltan alarmas.']),
+ ('6','30/10/2026','Informe',['Botón «Generar informe»: informe A4 imprimible / PDF.']),
+ ('5','30/10/2026','Agrupar por línea y comparar',[
+   'Máquinas agrupadas por línea (pórtico + sus MAG), tabla de LEGATO por instalación y Comparar línea, pórtico+MAG o MAG.']),
+ ('4','30/10/2026','Producción y línea de tiempo',[
+   'Tarjeta de producción, línea de tiempo con zoom y pantalla completa, y comparar dos máquinas.']),
+ ('3','30/10/2026','Todas las MAG y los pórticos',['Datos de todas las MAG y de los pórticos de un día completo.']),
+ ('2','30/10/2026','Alarmas',['Se carga el Histórico de Alarmas y se ordenan las alarmas por minutos de parada coincidentes.']),
+ ('1','30/10/2026','MAG Paradas',['Primera versión: estados de cada máquina de LEGATO → tiempo trabajando y paradas por causa.']),
+]
+VERSION=VERSIONES[0][0]; VERSION_FECHA=VERSIONES[0][1]
+def html_version(raw):
+    m=re.search(r'<meta name="zlt-version" content="([^"]*)"',raw[:4000]); return m.group(1) if m else ''
+def ver_html():
+    """Pastilla con la versión + ventana con el registro de cambios (va en el menú lateral)."""
+    li=''.join(f'<li><div class="zv-h"><b>v{E(v)}</b><span>{E(f)}</span><strong>{E(t)}</strong></div><ul>'+''.join(f'<li>{E(x)}</li>' for x in xs)+'</ul></li>' for v,f,t,xs in VERSIONES)
+    return (f'<a class="z-ver" href="#" data-zver title="Ver los cambios de cada versión">v{VERSION} · {VERSION_FECHA}</a>'
+            f'<div class="z-vmod" id="zvmod" hidden><div class="z-vbox" role="dialog" aria-label="Registro de cambios"><div class="z-vtop"><b>Registro de cambios</b><span>Versión actual: v{VERSION} · {VERSION_FECHA}</span>'
+            f'<button type="button" class="z-vx" data-zverx aria-label="Cerrar">×</button></div><ol class="z-vlist">{li}</ol></div></div>')
 ADMIN_MAIL='joel.alberti@seat.es'
 DEPTOS=['PK-1 Fabricación','PK-2 Logística','PK-3 Ingeniería de Procesos','PK-4 Mantenimiento','PK-5 Estrategia de Producción','PK-6 Calidad']
 SOL_F=ADMIN_DIR/'solicitudes.json'      # solicitudes de acceso (pendientes y resueltas)
@@ -307,6 +390,15 @@ SHELL_CSS='''<style>
 .z-menu{position:absolute;right:0;top:calc(100% + 6px);background:#1d232b;border:1px solid #3c434d;border-radius:10px;min-width:230px;padding:6px;box-shadow:0 12px 30px #000a}
 .z-mh{padding:8px 10px 10px;border-bottom:1px solid #3c434d;margin-bottom:4px}.z-mh b{display:block}.z-mh span{font-size:11px;color:#aeb4bc}
 .z-hide{display:none!important}
+.z-ver{align-self:flex-start;margin:-8px 0 0 52px;font-size:11px;color:#e7bd87!important;border:1px solid #6b5536;border-radius:20px;padding:1px 9px;text-decoration:none!important;cursor:pointer;white-space:nowrap}.z-ver:hover{background:#2b241c;border-color:#cd9b60}
+.z-vmod{position:fixed;inset:0;background:#000b;z-index:2000;display:flex;align-items:center;justify-content:center;padding:20px}.z-vmod[hidden]{display:none}
+.z-vbox{background:#1d232b;border:1px solid #3c434d;border-radius:12px;width:min(720px,100%);max-height:86vh;display:flex;flex-direction:column;box-shadow:0 20px 60px #000c;color:#f4f4f4;font-family:Montserrat,'Segoe UI',Arial,sans-serif;text-align:left}
+.z-vtop{display:flex;align-items:baseline;gap:12px;padding:14px 18px;border-bottom:1px solid #3c434d}.z-vtop b{font-size:16px}.z-vtop span{font-size:12px;color:#aeb4bc;flex:1}
+.z-vx{background:none;border:0;color:#aeb4bc;font-size:24px;line-height:1;cursor:pointer;padding:0 4px}.z-vx:hover{color:#fff}
+.z-vlist{list-style:none;margin:0;padding:6px 18px 16px;overflow:auto}.z-vlist>li{padding:12px 0;border-bottom:1px solid #2c333c}.z-vlist>li:last-child{border:0}
+.z-vlist>li:first-child .zv-h b{background:#cd9b60;color:#1a1205}
+.zv-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.zv-h b{font-size:12px;border:1px solid #cd9b60;color:#e7bd87;border-radius:12px;padding:0 8px}.zv-h span{font-size:11px;color:#aeb4bc}.zv-h strong{font-size:13px}
+.z-vlist ul{margin:6px 0 0;padding-left:20px;font-size:12.5px;color:#d5d9de;line-height:1.5}
 body.z-shell{padding-left:236px}
 @media(max-width:860px){body.z-shell{padding-left:0}.z-side{transform:translateX(-100%);transition:transform .2s}body.z-open .z-side{transform:none;box-shadow:0 0 0 100vmax #0009}.z-burger{display:block}.z-top{padding:9px 14px}.z-who{display:none}.z-user>summary{padding:4px}}
 @media print{.z-side,.z-top{display:none!important}body.z-shell{padding-left:0}}
@@ -315,7 +407,8 @@ SHELL_JS='''<script>
 (function(){var b=document.querySelector('.z-burger');if(b)b.onclick=function(e){e.stopPropagation();document.body.classList.toggle('z-open')};
 document.addEventListener('click',function(e){if(document.body.classList.contains('z-open')&&!e.target.closest('.z-side'))document.body.classList.remove('z-open');
  var d=document.querySelector('.z-user[open]');if(d&&!e.target.closest('.z-user'))d.removeAttribute('open')});
-document.addEventListener('keydown',function(e){if(e.key==='Escape'){var d=document.querySelector('.z-user[open]');if(d)d.removeAttribute('open')}});})();
+document.addEventListener('keydown',function(e){if(e.key==='Escape'){var d=document.querySelector('.z-user[open]');if(d)d.removeAttribute('open');var m=document.getElementById('zvmod');if(m)m.hidden=true}});
+var vm=document.getElementById('zvmod');if(vm){document.body.appendChild(vm);document.addEventListener('click',function(e){if(e.target.closest('[data-zver]')){e.preventDefault();vm.hidden=false;document.body.classList.remove('z-open')}else if(e.target.closest('[data-zverx]')||e.target===vm)vm.hidden=true})}})();
 </script>'''
 
 IC={'dg':'<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5M8 11h6M11 8v6"/>','res':'<path d="M3 13h4v8H3zM10 8h4v13h-4zM17 3h4v18h-4z"/>','tl':'<path d="M3 6h10M3 12h16M3 18h7"/>',
@@ -359,7 +452,7 @@ def side_html(u,actual):
         n=n_pendientes(); badge=f'<span class="z-badge">{n}</span>' if n else ''
         g.append('<div class="z-g"><h4>Administración</h4>'+a('obj','Objetivos de máquinas','target','/#obj')+a('vista','Ver como usuario','eye','/vista?modo=cliente')+a('sol','Solicitudes de acceso'+badge,'inbox','/admin#solicitudes')+a('usr','Usuarios','users','/admin#usuarios')+a('reg','Registro de actividad','log','/admin#registro')+'</div>')
     g.append('<div class="z-g"><h4>Cuenta</h4>'+a('cta','Mi cuenta','user','/cuenta')+a('clave','Cambiar contraseña','key','/cuenta#clave')+a('salir','Cerrar sesión','out','/salir',cls=' z-out')+'</div>')
-    return f'''<nav class="z-side" aria-label="Menú"><a class="z-brand" href="/#res">{logo_img()}<span><b>ZLT <span>REPORT</span></b><small>{APP_SUB}</small></span></a>{"".join(g)}
+    return f'''<nav class="z-side" aria-label="Menú"><a class="z-brand" href="/#res">{logo_img()}<span><b>ZLT <span>REPORT</span></b><small>{APP_SUB}</small></span></a>{ver_html()}{"".join(g)}
 <div class="z-sign">POWERED BY <b>JOEL ALBERTI</b><br>ZLT &amp; MONITORING</div></nav>'''
 
 def top_html(u,grupo,titulo):
@@ -392,7 +485,7 @@ def login_page(msg='',user='',siguiente='/'):
 <div class="field"><label for="usuario">ID SEAT</label><input id="usuario" class="idseat" name="usuario" value="{E(user.upper())}" autofocus autocomplete="username" maxlength="32" placeholder="ABC1234"><small>7 letras o números.</small></div>
 <div class="field"><label for="clave">Contraseña</label><input id="clave" name="clave" type="password" autocomplete="current-password"></div>{e}
 <button class="full">Entrar</button><div class="sep">¿Eres nuevo?</div><a class="btn sec full" href="/solicitar">Solicitar acceso</a></form>
-<div><div class="sign">POWERED BY <b>JOEL ALBERTI</b> · ZLT &amp; MONITORING</div><p class="muted" style="font-size:11px;margin:6px 0 0;text-align:center">¿Olvidaste la contraseña? Escribe a <span class="mono">{ADMIN_MAIL}</span></p></div></div></div>''')
+<div><div class="sign">POWERED BY <b>JOEL ALBERTI</b> · ZLT &amp; MONITORING · v{VERSION}</div><p class="muted" style="font-size:11px;margin:6px 0 0;text-align:center">¿Olvidaste la contraseña? Escribe a <span class="mono">{ADMIN_MAIL}</span></p></div></div></div>''')
 
 SOL_JS=r'''<script>
 (function(){var f=document.getElementById('fsol');if(!f||!window.fetch)return;var id=document.getElementById('idseat');
@@ -485,7 +578,7 @@ function hace(seg){if(seg==null)return '';seg=Math.round(seg);if(seg<60)return '
 async function cargar(){try{let r=await fetch('/api/admin/estado',{cache:'no-store'});if(r.status==401||r.status==403){location.href='/entrar';return}ST=await r.json();pintar()}catch(e){document.getElementById('msg').textContent='Sin conexión con el servidor'}}
 async function acc(o,conf){if(conf&&!confirm(conf))return;let r=await fetch('/api/admin/accion',{method:'POST',headers:H,body:JSON.stringify(o)});let j=await r.json();let m=document.getElementById('msg');m.className=j.ok?'okm':'err';m.textContent=j.ok?(j.msg||'Hecho'):j.error;if(j.clave)prompt('Contraseña provisional (cópiala y pásasela al usuario):',j.clave);cargar()}
 function pintar(){const s=ST;
- if(s.version)document.getElementById('ver').innerHTML=`Servidor en marcha desde <b>${esc(s.version.iniciado)}</b> · programa (paradas_servidor.py) del <b>${esc(s.version.programa)}</b> · app (HTML) del <b>${esc(s.version.app)}</b> · puerto ${s.version.puerto}`;
+ if(s.version)document.getElementById('ver').innerHTML=`<b>Versión v${esc(s.version.version)}</b>`+(s.version.version_app&&s.version.version_app!==s.version.version?` <span style="color:#ed7b77">(la app HTML es la v${esc(s.version.version_app)}: copia también ZLT_LEGATO_PARADAS_Aplicacion.html)</span>`:'')+` · Servidor en marcha desde <b>${esc(s.version.iniciado)}</b> · programa (paradas_servidor.py) del <b>${esc(s.version.programa)}</b> · app (HTML) del <b>${esc(s.version.app)}</b> · puerto ${s.version.puerto}`;
  document.getElementById('kpis').innerHTML=[[s.solicitudes.length,'Solicitudes pendientes',s.solicitudes.length?'hot':''],[s.usuarios.length,'Usuarios'],[s.conectados.length,'Conectados ahora'],[s.hoy.accesos,'Accesos hoy'],[s.hoy.personas,'Personas hoy'],[s.hoy.subidas,'CSV subidos hoy'],[s.hoy.fallidos,'Intentos fallidos hoy']].map(([v,l,c])=>`<div class="kpi ${c||''}"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
  document.querySelectorAll('.z-badge').forEach(b=>{b.textContent=s.solicitudes.length;b.classList.toggle('z-hide',!s.solicitudes.length)});
  document.getElementById('sol').innerHTML=s.solicitudes.length?s.solicitudes.map(x=>`<tr><td class="mono"><b>${esc(x.id.toUpperCase())}</b></td><td>${esc(x.nombre)}</td><td>${esc(x.depto)}</td><td>${esc(x.fecha.slice(0,16))}</td>
@@ -573,7 +666,7 @@ def app_html(u):
     """La app (HTML) tal cual, con el menú lateral, la barra superior y el nombre nuevo inyectados."""
     raw=HTML.read_text(encoding='utf-8')
     for a,b in (('<title>MAG Paradas · Control</title>',f'<title>{APP_NOMBRE}</title>'),('<h1>MAG <span>PARADAS</span></h1>','<h1>ZLT <span>REPORT</span></h1>'),
-                ('<p>ZLT LEGATO · GGH + MGH ·',f'<p>{APP_SUB} · GGH + MGH ·'),('<footer>MAG Paradas ·',f'<footer>{APP_NOMBRE} ·')):
+                ('<p>ZLT LEGATO · GGH + MGH ·',f'<p>{APP_SUB} · GGH + MGH ·'),('<footer>MAG Paradas ·',f'<footer>{APP_NOMBRE} v{VERSION} ·')):
         raw=raw.replace(a,b,1)
     css=SHELL_CSS+'<style>.head .brand img{display:none}</style>'+obj_js(u)
     i=raw.find('</head>'); raw=raw[:i]+css+raw[i:] if i>=0 else css+raw
@@ -666,6 +759,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.get('cambiar_clave') and p!='/cuenta':
             if p.startswith('/api/'): return self.js({'ok':False,'error':'Cambia tu contraseña provisional (Mi cuenta)'},403)
             return self.go('/cuenta')
+        if p=='/api/version': return self.js({'ok':True,'version':VERSION,'fecha':VERSION_FECHA,'cambios':[{'version':v,'fecha':f,'titulo':t,'cambios':xs} for v,f,t,xs in VERSIONES]})
         if p=='/api/yo': return self.js({'ok':True,'usuario':u['usuario'],'nombre':u['nombre'],'rol':u['rol']})
         if p=='/cuenta': return self.send(cuenta_page(u,obligatorio=u.get('cambiar_clave')),'text/html; charset=utf-8')
         if p=='/api/objetivos': return self.js({'ok':True,'obj':objetivos()})
@@ -921,7 +1015,9 @@ def _mt(p):
     try: return p.stat().st_mtime
     except OSError: return 0
 def version_info():
-    return {'iniciado':_fecha(INICIO),'programa':_fecha(_mt(SELF)),'app':_fecha(_mt(HTML)),'puerto':PORT}
+    try: hv=html_version(HTML.read_text(encoding='utf-8'))
+    except OSError: hv=''
+    return {'iniciado':_fecha(INICIO),'programa':_fecha(_mt(SELF)),'app':_fecha(_mt(HTML)),'puerto':PORT,'version':VERSION,'version_app':hv}
 def vigilar(server):
     """Cada 3 s: si cambia este .py (p. ej. sincronizado desde OneDrive) se reinicia solo;
     si alguien edita ADMIN/usuarios.json a mano, se recarga."""

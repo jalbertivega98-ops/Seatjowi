@@ -13,6 +13,9 @@ VERSION RED: escucha en 0.0.0.0:8081, accesible desde otros PCs de la red de pla
   de este PC (si falla, se abre el Outlook de quien lo pide con el correo escrito) -> el admin aprueba en /admin.
 - Panel admin: tiempo con la app a la vista por persona (ADMIN/actividad.json) y qué consulta (eventos consulta/informe).
 - Menú lateral con las secciones de la app, Mi cuenta, Cambiar contraseña y Cerrar sesión (se inyecta al servir el HTML).
+- Objetivos de máquinas (piezas por turno de 8 h de MAG, ALJU, lavadoras y Elwema; los pórticos no llevan): los fija el admin en la web (/#obj),
+  se guardan en ADMIN/objetivos.json con historial y la app los usa para OEE, Rendimiento y Diagnóstico.
+- Versión: lista VERSIONES (más abajo). La web la enseña en el menú lateral y al hacer clic abre el registro de cambios.
 """
 import io, json, socket, sys, threading, webbrowser, zipfile
 from pathlib import Path
@@ -104,6 +107,7 @@ ADMIN_DIR=ROOT/'ADMIN'; ADMIN_DIR.mkdir(exist_ok=True)
 USERS_F=ADMIN_DIR/'usuarios.json'; SESS_F=ADMIN_DIR/'sesiones.json'; LOG_F=ADMIN_DIR/'registro.csv'
 ROLES={'admin':'Administrador','cliente':'Cliente (solo consulta)'}
 COOKIE='zlt_sesion'
+VISTA_C='zlt_vista'                  # cookie del administrador que está en «Ver como usuario»
 SESION_MAX=12*3600          # sin actividad 12 h -> hay que volver a entrar
 ONLINE=120                  # visto en los ultimos 2 min = conectado
 _alock=threading.RLock()
@@ -172,6 +176,88 @@ def n_admins(): return sum(1 for u in USERS.values() if u['rol']=='admin' and u[
 
 # ---------------------------- páginas HTML ----------------------------
 APP_NOMBRE='ZLT Report'; APP_SUB='Aluminio 5NP'
+
+# ---------------------------- versión y registro de cambios ----------------------------
+# Al hacer un cambio: añade una entrada ARRIBA del todo con el número siguiente. La web muestra la primera.
+VERSIONES=[
+ ('25','10/12/2026','Número de versión y registro de cambios',[
+   'Número de versión visible en el menú lateral, en la pantalla de acceso y en el pie de la app.',
+   'Al hacer clic en el número se abre este registro con lo que se ha hecho en cada versión.',
+   'Producción (proyecto_prod) y consolidación (proyecto_cons) quedan con la misma versión en GitHub.']),
+ ('24','09/12/2026','Elwema GGH y MGH',[
+   'La producción de la línea es la salida de la Elwema: piezas buenas (Producción Real) y malas (Producción NOK).',
+   'Fichas «Piezas OK línea» y «Calidad línea»; tarjeta «Producción de la línea» por línea, turno y hora.',
+   'Elwema en OEE (calidad real si tiene objetivo), diagnóstico (cinta llena por la Elwema), mapa 2D/3D e informe.',
+   'Los contadores de la Elwema se reinician a deshoras: las piezas se cuentan por subidas del contador.',
+   'La Elwema admite objetivo en Administración > Objetivos de máquinas.']),
+ ('23','07/12/2026','Mapa de la línea: transporte EWAB y piezas',[
+   'El EWAB llega de la ALJU a la zona de carga y sale de la de descarga; entre medias solo trabaja el pórtico.',
+   'Ciclo del pórtico carga → MAG → descarga de 2 en 2 y piezas MGH/GGH con su forma, solo en el mapa 3D.',
+   'El EWAB pasa recto por dentro de la celda Elwema y de la Renishaw.']),
+ ('22','04/12/2026','Alarmas visuales, título fijo y vista de usuario',[
+   'Alarmas: resumen, familias, ranking desplegable con barras por estado y mapa de calor máquina × hora.',
+   'Título fijo con día de la semana, fecha y turno que se está viendo.',
+   'Usuarios: los controles (día, turno, ◀ ▶ AHORA, máquina, informe) dentro del recuadro del día.',
+   'Administración > «Ver como usuario», con botón dorado para volver a administrador.']),
+ ('21','04/12/2026','Objetivos por máquina y cuello de botella',[
+   'Objetivo de piezas por turno de cada MAG, ALJU y lavadora editable desde la web, con historial (ADMIN/objetivos.json).',
+   'Los pórticos no llevan objetivo de producción.',
+   'Diagnóstico: bloque «Flujo y cuello de botella» y piezas de MAG que vienen del pulmón o de otra granalladora.',
+   'Fichas de cumplimiento y OEE con anillo y ▲▼ frente al turno anterior; ◀ ▶ AHORA y teclas; producción con objetivo por hora.']),
+ ('20','03/12/2026','Diagnóstico de la línea',[
+   'Sección «Diagnóstico» (solo administradores): causa-efecto por turno ALJU → pórtico → MAG → cinta → lavadora.',
+   'Corregido: un único «false» inicial ya no se toma como parada desde el inicio si la máquina hizo piezas.']),
+ ('19','03/12/2026','Un CSV con todas las máquinas, ALJU y lavadoras',[
+   'Se puede cargar un solo export de LEGATO con todas las máquinas (se reconocen por su ID).',
+   'Nuevas máquinas: granalladoras ALJU y lavadoras Bautermic (estados, alarmas y color en el 3D).',
+   'Avisos de cobertura en una sola línea plegable y selección de varias máquinas a la vez.']),
+ ('18','03/12/2026','ZLT Report: nuevo diseño y acceso',[
+   'Nuevo nombre ZLT Report (Aluminio 5NP), menú lateral y barra superior con Mi cuenta y Cerrar sesión.',
+   'Acceso con ID SEAT y «Solicitar acceso» con aviso por correo; el administrador aprueba en el panel.',
+   'Línea 3D de fondo en las pantallas de acceso.',
+   'Panel admin: tiempo en la app y consultas por persona.']),
+ ('17','02/12/2026','Autoactualización y entornos',[
+   'El servidor se reinicia solo al cambiar paradas_servidor.py (mismo puerto, sin echar a nadie) y se rearranca si se para.',
+   'Repositorio ordenado en producción (proyecto_prod) y consolidación (proyecto_cons, puerto 8090).']),
+ ('16','01/12/2026','Servidor en red con usuarios',[
+   'Servidor en red para toda la planta (PC 10.201.221.163) con Python portable.',
+   'Inicio de sesión, roles administrador / cliente (solo consulta) y Panel admin con usuarios y registro de accesos.']),
+ ('15','18/11/2026','Mapa: colorear por disponibilidad y rendimiento',[
+   'Colorear por Disponibilidad, Disponibilidad técnica, Disponibilidad logística entrada/salida y Rendimiento.',
+   'Selector de periodo en el mapa (TM/TT/TN/Día) y aviso de turnos sin datos o en curso.']),
+ ('14','18/11/2026','OEE',[
+   'OEE = Disponibilidad × Rendimiento × Calidad, con objetivos MGH 123 y GGH 105 piezas por turno; Calidad 100 % en las MAG.',
+   'Ficha y tarjeta de OEE por máquina y turno, también en Comparar, mapa e informe.']),
+ ('13','09/11/2026','Mapa 3D nuevo',[
+   'Mapa 3D con chapitas, MAG teñidas, panel «Dónde mirar» con las 4 peores y ficha al pasar el ratón.']),
+ ('12','02/11/2026','Mapa de la línea',[
+   'Tarjeta «Mapa de la línea» en 3D según el plano de planta, con plano 2D de respaldo; clic en una máquina para ver el detalle.']),
+ ('10','02/11/2026','Señales repetidas de LEGATO',[
+   'Un «false» al principio cuenta como activo desde el inicio salvo que el siguiente también sea «false».']),
+ ('9','30/10/2026','CSV guardados con Excel',[
+   'Se leen bien los CSV abiertos y guardados con Excel (VERDADERO/FALSO, tabuladores y acentos rotos).']),
+ ('8','30/10/2026','Subir arrastrando',[
+   'Los ficheros arrastrados a la web se guardan en DATOS_PARADAS.']),
+ ('7','30/10/2026','Modo carpeta',[
+   'INICIAR_PARADAS.bat + paradas_servidor.py: la web lee sola los CSV y ZIP de DATOS_PARADAS y avisa si faltan alarmas.']),
+ ('6','30/10/2026','Informe',['Botón «Generar informe»: informe A4 imprimible / PDF.']),
+ ('5','30/10/2026','Agrupar por línea y comparar',[
+   'Máquinas agrupadas por línea (pórtico + sus MAG), tabla de LEGATO por instalación y Comparar línea, pórtico+MAG o MAG.']),
+ ('4','30/10/2026','Producción y línea de tiempo',[
+   'Tarjeta de producción, línea de tiempo con zoom y pantalla completa, y comparar dos máquinas.']),
+ ('3','30/10/2026','Todas las MAG y los pórticos',['Datos de todas las MAG y de los pórticos de un día completo.']),
+ ('2','30/10/2026','Alarmas',['Se carga el Histórico de Alarmas y se ordenan las alarmas por minutos de parada coincidentes.']),
+ ('1','30/10/2026','MAG Paradas',['Primera versión: estados de cada máquina de LEGATO → tiempo trabajando y paradas por causa.']),
+]
+VERSION=VERSIONES[0][0]; VERSION_FECHA=VERSIONES[0][1]
+def html_version(raw):
+    m=re.search(r'<meta name="zlt-version" content="([^"]*)"',raw[:4000]); return m.group(1) if m else ''
+def ver_html():
+    """Pastilla con la versión + ventana con el registro de cambios (va en el menú lateral)."""
+    li=''.join(f'<li><div class="zv-h"><b>v{E(v)}</b><span>{E(f)}</span><strong>{E(t)}</strong></div><ul>'+''.join(f'<li>{E(x)}</li>' for x in xs)+'</ul></li>' for v,f,t,xs in VERSIONES)
+    return (f'<a class="z-ver" href="#" data-zver title="Ver los cambios de cada versión">v{VERSION} · {VERSION_FECHA}</a>'
+            f'<div class="z-vmod" id="zvmod" hidden><div class="z-vbox" role="dialog" aria-label="Registro de cambios"><div class="z-vtop"><b>Registro de cambios</b><span>Versión actual: v{VERSION} · {VERSION_FECHA}</span>'
+            f'<button type="button" class="z-vx" data-zverx aria-label="Cerrar">×</button></div><ol class="z-vlist">{li}</ol></div></div>')
 ADMIN_MAIL='joel.alberti@seat.es'
 DEPTOS=['PK-1 Fabricación','PK-2 Logística','PK-3 Ingeniería de Procesos','PK-4 Mantenimiento','PK-5 Estrategia de Producción','PK-6 Calidad']
 SOL_F=ADMIN_DIR/'solicitudes.json'      # solicitudes de acceso (pendientes y resueltas)
@@ -181,6 +267,41 @@ def save_sols():
     with _alock: _save(SOL_F,SOLS)
 def valid_idseat(n): return bool(re.fullmatch(r'[a-z0-9]{7}',n or ''))
 def n_pendientes(): return sum(1 for s in SOLS.values() if s.get('estado')=='pendiente')
+
+# Objetivos de cada máquina en piezas por turno de 8 h. {"hist":[{desde,valores,por,fecha,nota}], "log":[{fecha,por,desde,cambios,nota}]}
+# hist ordenado por "desde" ("" = todos los días); para cada día vale el último tramo con desde <= día.
+OBJ_F=ADMIN_DIR/'objetivos.json'
+OBJ_ID=re.compile(r'(MGH|GGH)-(\d{4}|ALJU|LAV|ELW)')   # ELW = Elwema (salida de la línea)   # los pórticos no tienen objetivo de producción
+def objetivos(): return _load(OBJ_F,{'hist':[],'log':[]})
+def guardar_objetivos(usuario,o):
+    """Valida y guarda. Devuelve (objetivos, error)."""
+    desde=str(o.get('desde') or '').strip()
+    if desde and not re.fullmatch(r'\d{4}-\d{2}-\d{2}',desde): return None,'Fecha no válida'
+    vals={}
+    for k,v in (o.get('valores') or {}).items():
+        if re.fullmatch(r'(MGH|GGH)-P\d{4}',str(k)): continue   # pórticos: sin objetivo (se ignoran valores antiguos)
+        if not OBJ_ID.fullmatch(str(k)): return None,f'Máquina desconocida: {k}'
+        if v is None or v=='': continue
+        try: n=int(round(float(v)))
+        except (TypeError,ValueError): return None,f'{k}: valor no válido'
+        if not 0<=n<=5000: return None,f'{k}: tiene que estar entre 0 y 5000 piezas por turno'
+        vals[k]=n
+    nota=' '.join(str(o.get('nota') or '').split())[:200]
+    with _alock:
+        ob=objetivos(); hist=ob.get('hist') or []
+        antes=(hist[-1].get('valores') if hist else {}) or {}
+        cambios={k:[antes.get(k),vals.get(k)] for k in sorted(set(antes)|set(vals)) if antes.get(k)!=vals.get(k)}
+        if not cambios and (not hist or (hist[-1].get('desde') or '')==desde): return ob,None
+        nuevo={'desde':desde,'valores':vals,'por':usuario,'fecha':_fecha(),'nota':nota}
+        hist=[nuevo] if not desde else [h for h in hist if (h.get('desde') or '')<desde]+[nuevo]
+        log_=(ob.get('log') or [])+[{'fecha':nuevo['fecha'],'por':usuario,'desde':desde,'cambios':cambios,'nota':nota}]
+        ob={'hist':hist,'log':log_[-200:]}
+        _save(OBJ_F,ob)
+    return ob,None
+def obj_js(u):
+    """Objetivos y rol para la app, como <script> (va antes del script de la app)."""
+    j=json.dumps(objetivos(),ensure_ascii=False,separators=(',',':')).replace('</','<\\/')
+    return f'<script>window.ZLT_OBJ={j};window.ZLT_ADMIN={"true" if u["rol"]=="admin" else "false"};</script>'
 # Fondo 3D de las pantallas de acceso (sin datos, solo el modelo). Para añadir otra línea productiva:
 # añade su visor aquí (fichero HTML junto a este .py y el texto del rótulo). Si hay varias, se elige una al azar.
 FONDOS=[('linea','LINEA_MAG_3D.html','Línea MAG · GGH + MGH')]
@@ -215,7 +336,7 @@ button:disabled{opacity:.4;cursor:default}
 .muted{color:var(--muted)}.err{color:var(--bad);margin:4px 0}.okm{color:var(--ok);margin:4px 0}
 .mono{font-family:Consolas,'Courier New',monospace;letter-spacing:1px}
 .cmt{max-width:340px;color:#dcc8b0;font-style:italic}
-.ev-login_ok{color:var(--ok)}.ev-login_fallido,.ev-bloqueo,.ev-subida_rechazada,.ev-solicitud_rechazada{color:var(--bad)}.ev-subida,.ev-solicitud_acceso{color:var(--gold2)}.ev-correo_enviado{color:var(--ok)}.ev-consulta{color:#9fb8cf}.ev-informe{color:var(--gold2)}.ev-correo_fallido{color:var(--warn)}.ev-solicitud_aprobada{color:var(--ok)}
+.ev-login_ok{color:var(--ok)}.ev-login_fallido,.ev-bloqueo,.ev-subida_rechazada,.ev-solicitud_rechazada{color:var(--bad)}.ev-subida,.ev-solicitud_acceso{color:var(--gold2)}.ev-correo_enviado{color:var(--ok)}.ev-consulta{color:#9fb8cf}.ev-informe{color:var(--gold2)}.ev-correo_fallido{color:var(--warn)}.ev-objetivos{color:var(--gold2)}.ev-vista_cliente,.ev-vista_admin{color:#9fb8cf}.ev-solicitud_aprobada{color:var(--ok)}
 /* acceso */
 .auth{min-height:100vh;display:grid;place-items:center;padding:40px 16px;background:radial-gradient(1000px 500px at 50% -10%,#2a2219 0%,transparent 60%),var(--bg)}
 .fondo3d{position:fixed;left:0;top:0;bottom:0;width:58vw;z-index:0;pointer-events:none;opacity:.42;
@@ -254,6 +375,8 @@ SHELL_CSS='''<style>
 .z-nav svg{width:16px;height:16px;flex:none;stroke:#aeb4bc;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .z-nav:hover{background:#252c35}.z-nav.on{background:#2b241c;color:#e7bd87!important;box-shadow:inset 3px 0 0 #cd9b60}.z-nav.on svg{stroke:#e7bd87}
 .z-nav .z-badge{margin-left:auto;background:#cd9b60;color:#1a1205;font-size:10px;font-weight:700;border-radius:10px;padding:1px 7px}
+.z-como{display:flex;align-items:center;gap:7px;font-size:12px;color:#1a1205!important;background:#cd9b60;border-radius:20px;padding:4px 13px;text-decoration:none!important;font-weight:600;white-space:nowrap}.z-como b{font-weight:800}
+.z-como svg{width:15px;height:15px;stroke:#1a1205;fill:none;stroke-width:2}.z-como:hover{background:#e7bd87}.z-top-como{border-bottom:2px solid #cd9b60!important}@media(max-width:600px){.z-como-t{display:none}}
 .z-nav.z-out{color:#ed7b77!important}.z-nav.z-out svg{stroke:#ed7b77}
 .z-sign{margin-top:auto;padding:0 10px;font-size:10px;letter-spacing:1.6px;color:#aeb4bc;line-height:1.6}.z-sign b{color:#cd9b60}
 .z-top{position:sticky;top:0;z-index:800;display:flex;align-items:center;gap:12px;padding:9px 22px;background:#141920;border-bottom:1px solid #3c434d;font-family:Montserrat,'Segoe UI',Arial,sans-serif;font-size:13px;color:#f4f4f4}
@@ -267,6 +390,15 @@ SHELL_CSS='''<style>
 .z-menu{position:absolute;right:0;top:calc(100% + 6px);background:#1d232b;border:1px solid #3c434d;border-radius:10px;min-width:230px;padding:6px;box-shadow:0 12px 30px #000a}
 .z-mh{padding:8px 10px 10px;border-bottom:1px solid #3c434d;margin-bottom:4px}.z-mh b{display:block}.z-mh span{font-size:11px;color:#aeb4bc}
 .z-hide{display:none!important}
+.z-ver{align-self:flex-start;margin:-8px 0 0 52px;font-size:11px;color:#e7bd87!important;border:1px solid #6b5536;border-radius:20px;padding:1px 9px;text-decoration:none!important;cursor:pointer;white-space:nowrap}.z-ver:hover{background:#2b241c;border-color:#cd9b60}
+.z-vmod{position:fixed;inset:0;background:#000b;z-index:2000;display:flex;align-items:center;justify-content:center;padding:20px}.z-vmod[hidden]{display:none}
+.z-vbox{background:#1d232b;border:1px solid #3c434d;border-radius:12px;width:min(720px,100%);max-height:86vh;display:flex;flex-direction:column;box-shadow:0 20px 60px #000c;color:#f4f4f4;font-family:Montserrat,'Segoe UI',Arial,sans-serif;text-align:left}
+.z-vtop{display:flex;align-items:baseline;gap:12px;padding:14px 18px;border-bottom:1px solid #3c434d}.z-vtop b{font-size:16px}.z-vtop span{font-size:12px;color:#aeb4bc;flex:1}
+.z-vx{background:none;border:0;color:#aeb4bc;font-size:24px;line-height:1;cursor:pointer;padding:0 4px}.z-vx:hover{color:#fff}
+.z-vlist{list-style:none;margin:0;padding:6px 18px 16px;overflow:auto}.z-vlist>li{padding:12px 0;border-bottom:1px solid #2c333c}.z-vlist>li:last-child{border:0}
+.z-vlist>li:first-child .zv-h b{background:#cd9b60;color:#1a1205}
+.zv-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.zv-h b{font-size:12px;border:1px solid #cd9b60;color:#e7bd87;border-radius:12px;padding:0 8px}.zv-h span{font-size:11px;color:#aeb4bc}.zv-h strong{font-size:13px}
+.z-vlist ul{margin:6px 0 0;padding-left:20px;font-size:12.5px;color:#d5d9de;line-height:1.5}
 body.z-shell{padding-left:236px}
 @media(max-width:860px){body.z-shell{padding-left:0}.z-side{transform:translateX(-100%);transition:transform .2s}body.z-open .z-side{transform:none;box-shadow:0 0 0 100vmax #0009}.z-burger{display:block}.z-top{padding:9px 14px}.z-who{display:none}.z-user>summary{padding:4px}}
 @media print{.z-side,.z-top{display:none!important}body.z-shell{padding-left:0}}
@@ -275,7 +407,8 @@ SHELL_JS='''<script>
 (function(){var b=document.querySelector('.z-burger');if(b)b.onclick=function(e){e.stopPropagation();document.body.classList.toggle('z-open')};
 document.addEventListener('click',function(e){if(document.body.classList.contains('z-open')&&!e.target.closest('.z-side'))document.body.classList.remove('z-open');
  var d=document.querySelector('.z-user[open]');if(d&&!e.target.closest('.z-user'))d.removeAttribute('open')});
-document.addEventListener('keydown',function(e){if(e.key==='Escape'){var d=document.querySelector('.z-user[open]');if(d)d.removeAttribute('open')}});})();
+document.addEventListener('keydown',function(e){if(e.key==='Escape'){var d=document.querySelector('.z-user[open]');if(d)d.removeAttribute('open');var m=document.getElementById('zvmod');if(m)m.hidden=true}});
+var vm=document.getElementById('zvmod');if(vm){document.body.appendChild(vm);document.addEventListener('click',function(e){if(e.target.closest('[data-zver]')){e.preventDefault();vm.hidden=false;document.body.classList.remove('z-open')}else if(e.target.closest('[data-zverx]')||e.target===vm)vm.hidden=true})}})();
 </script>'''
 
 IC={'dg':'<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5M8 11h6M11 8v6"/>','res':'<path d="M3 13h4v8H3zM10 8h4v13h-4zM17 3h4v18h-4z"/>','tl':'<path d="M3 6h10M3 12h16M3 18h7"/>',
@@ -286,7 +419,7 @@ IC={'dg':'<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5M8 11h6M11 8v6"/>',
  'up':'<path d="M12 16V4M6 10l6-6 6 6M4 20h16"/>','user':'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
  'key':'<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/>','out':'<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11"/>',
  'inbox':'<path d="M3 13h5l2 3h4l2-3h5M3 13l3-8h12l3 8v7H3z"/>','users':'<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5c2.5.6 4 2.5 4 5.5"/>',
- 'log':'<path d="M4 5h16M4 10h16M4 15h10M4 20h7"/>'}
+ 'log':'<path d="M4 5h16M4 10h16M4 15h10M4 20h7"/>','eye':'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>','target':'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>'}
 def ic(k): return f'<svg viewBox="0 0 24 24" aria-hidden="true">{IC[k]}</svg>'
 SECCIONES=[('res','Resumen','res'),('tl','Línea de tiempo','tl'),('par','Paradas y causas','par'),('ala','Alarmas','ala'),('oee','OEE y producción','oee'),('maq','Por máquina','maq')]
 
@@ -317,9 +450,9 @@ def side_html(u,actual):
     g.append('<div class="z-g"><h4>Datos</h4>'+dat+'</div>')
     if u['rol']=='admin':
         n=n_pendientes(); badge=f'<span class="z-badge">{n}</span>' if n else ''
-        g.append('<div class="z-g"><h4>Administración</h4>'+a('sol','Solicitudes de acceso'+badge,'inbox','/admin#solicitudes')+a('usr','Usuarios','users','/admin#usuarios')+a('reg','Registro de actividad','log','/admin#registro')+'</div>')
+        g.append('<div class="z-g"><h4>Administración</h4>'+a('obj','Objetivos de máquinas','target','/#obj')+a('vista','Ver como usuario','eye','/vista?modo=cliente')+a('sol','Solicitudes de acceso'+badge,'inbox','/admin#solicitudes')+a('usr','Usuarios','users','/admin#usuarios')+a('reg','Registro de actividad','log','/admin#registro')+'</div>')
     g.append('<div class="z-g"><h4>Cuenta</h4>'+a('cta','Mi cuenta','user','/cuenta')+a('clave','Cambiar contraseña','key','/cuenta#clave')+a('salir','Cerrar sesión','out','/salir',cls=' z-out')+'</div>')
-    return f'''<nav class="z-side" aria-label="Menú"><a class="z-brand" href="/#res">{logo_img()}<span><b>ZLT <span>REPORT</span></b><small>{APP_SUB}</small></span></a>{"".join(g)}
+    return f'''<nav class="z-side" aria-label="Menú"><a class="z-brand" href="/#res">{logo_img()}<span><b>ZLT <span>REPORT</span></b><small>{APP_SUB}</small></span></a>{ver_html()}{"".join(g)}
 <div class="z-sign">POWERED BY <b>JOEL ALBERTI</b><br>ZLT &amp; MONITORING</div></nav>'''
 
 def top_html(u,grupo,titulo):
@@ -327,12 +460,14 @@ def top_html(u,grupo,titulo):
     rol=ROLES[u['rol']].split(' ')[0]
     pend=''
     if u['rol']=='admin' and n_pendientes(): pend=f'<a class="z-pend" href="/admin#solicitudes">{n_pendientes()} solicitud{"es" if n_pendientes()>1 else ""} de acceso</a>'
-    return f'''<header class="z-top"><span class="z-burger" role="button" aria-label="Abrir menú"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></span>
+    if u.get('como'):
+        pend='<a class="z-como" href="/vista?modo=admin" title="Estás viendo la web igual que un usuario sin permisos de administrador">'+ic('eye')+'<span class="z-como-t">Vista de usuario · </span><b>Volver a administrador</b></a>'+pend
+    return f'''<header class="z-top{" z-top-como" if u.get("como") else ""}"><span class="z-burger" role="button" aria-label="Abrir menú"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></span>
 <div class="z-crumb" id="zcrumb">{E(grupo)} / <b>{E(titulo)}</b></div><div class="z-sp"></div>{pend}
 <details class="z-user"><summary><span class="z-av">{E(ini)}</span><span class="z-who"><b>{E(u["nombre"])}</b><span>{E(u["usuario"].upper())} · {rol}</span></span></summary>
 <div class="z-menu"><div class="z-mh"><b>{E(u["nombre"])}</b><span>ID SEAT {E(u["usuario"].upper())} · {ROLES[u["rol"]]}</span></div>
 <a class="z-nav" href="/cuenta">{ic('user')}Mi cuenta</a><a class="z-nav" href="/cuenta#clave">{ic('key')}Cambiar contraseña</a>
-{f'<a class="z-nav" href="/admin#solicitudes">{ic("inbox")}Solicitudes de acceso</a>' if u['rol']=='admin' else ''}<a class="z-nav z-out" href="/salir">{ic('out')}Cerrar sesión</a></div></details></header>'''
+{f'<a class="z-nav" href="/admin#solicitudes">{ic("inbox")}Solicitudes de acceso</a>' if u['rol']=='admin' else ''}{f'<a class="z-nav" href="/vista?modo=admin">{ic("eye")}Volver a vista de administrador</a>' if u.get('como') else ''}<a class="z-nav z-out" href="/salir">{ic('out')}Cerrar sesión</a></div></details></header>'''
 
 def page(title,body,extra=''):
     return f'''<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -350,7 +485,7 @@ def login_page(msg='',user='',siguiente='/'):
 <div class="field"><label for="usuario">ID SEAT</label><input id="usuario" class="idseat" name="usuario" value="{E(user.upper())}" autofocus autocomplete="username" maxlength="32" placeholder="ABC1234"><small>7 letras o números.</small></div>
 <div class="field"><label for="clave">Contraseña</label><input id="clave" name="clave" type="password" autocomplete="current-password"></div>{e}
 <button class="full">Entrar</button><div class="sep">¿Eres nuevo?</div><a class="btn sec full" href="/solicitar">Solicitar acceso</a></form>
-<div><div class="sign">POWERED BY <b>JOEL ALBERTI</b> · ZLT &amp; MONITORING</div><p class="muted" style="font-size:11px;margin:6px 0 0;text-align:center">¿Olvidaste la contraseña? Escribe a <span class="mono">{ADMIN_MAIL}</span></p></div></div></div>''')
+<div><div class="sign">POWERED BY <b>JOEL ALBERTI</b> · ZLT &amp; MONITORING · v{VERSION}</div><p class="muted" style="font-size:11px;margin:6px 0 0;text-align:center">¿Olvidaste la contraseña? Escribe a <span class="mono">{ADMIN_MAIL}</span></p></div></div></div>''')
 
 SOL_JS=r'''<script>
 (function(){var f=document.getElementById('fsol');if(!f||!window.fetch)return;var id=document.getElementById('idseat');
@@ -443,7 +578,7 @@ function hace(seg){if(seg==null)return '';seg=Math.round(seg);if(seg<60)return '
 async function cargar(){try{let r=await fetch('/api/admin/estado',{cache:'no-store'});if(r.status==401||r.status==403){location.href='/entrar';return}ST=await r.json();pintar()}catch(e){document.getElementById('msg').textContent='Sin conexión con el servidor'}}
 async function acc(o,conf){if(conf&&!confirm(conf))return;let r=await fetch('/api/admin/accion',{method:'POST',headers:H,body:JSON.stringify(o)});let j=await r.json();let m=document.getElementById('msg');m.className=j.ok?'okm':'err';m.textContent=j.ok?(j.msg||'Hecho'):j.error;if(j.clave)prompt('Contraseña provisional (cópiala y pásasela al usuario):',j.clave);cargar()}
 function pintar(){const s=ST;
- if(s.version)document.getElementById('ver').innerHTML=`Servidor en marcha desde <b>${esc(s.version.iniciado)}</b> · programa (paradas_servidor.py) del <b>${esc(s.version.programa)}</b> · app (HTML) del <b>${esc(s.version.app)}</b> · puerto ${s.version.puerto}`;
+ if(s.version)document.getElementById('ver').innerHTML=`<b>Versión v${esc(s.version.version)}</b>`+(s.version.version_app&&s.version.version_app!==s.version.version?` <span style="color:#ed7b77">(la app HTML es la v${esc(s.version.version_app)}: copia también ZLT_LEGATO_PARADAS_Aplicacion.html)</span>`:'')+` · Servidor en marcha desde <b>${esc(s.version.iniciado)}</b> · programa (paradas_servidor.py) del <b>${esc(s.version.programa)}</b> · app (HTML) del <b>${esc(s.version.app)}</b> · puerto ${s.version.puerto}`;
  document.getElementById('kpis').innerHTML=[[s.solicitudes.length,'Solicitudes pendientes',s.solicitudes.length?'hot':''],[s.usuarios.length,'Usuarios'],[s.conectados.length,'Conectados ahora'],[s.hoy.accesos,'Accesos hoy'],[s.hoy.personas,'Personas hoy'],[s.hoy.subidas,'CSV subidos hoy'],[s.hoy.fallidos,'Intentos fallidos hoy']].map(([v,l,c])=>`<div class="kpi ${c||''}"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
  document.querySelectorAll('.z-badge').forEach(b=>{b.textContent=s.solicitudes.length;b.classList.toggle('z-hide',!s.solicitudes.length)});
  document.getElementById('sol').innerHTML=s.solicitudes.length?s.solicitudes.map(x=>`<tr><td class="mono"><b>${esc(x.id.toUpperCase())}</b></td><td>${esc(x.nombre)}</td><td>${esc(x.depto)}</td><td>${esc(x.fecha.slice(0,16))}</td>
@@ -498,10 +633,10 @@ def admin_page(u):
 # Menú dentro de la app: cada sección muestra solo sus tarjetas (Resumen = todo, como antes).
 APP_JS=r'''<script>
 (function(){
-var SEC={tl:['Línea de tiempo'],par:['Reparto del tiempo','Paradas por causa','Paradas, de más larga'],ala:['Alarmas'],oee:['OEE','Producción','Indicadores de LEGATO'],maq:['Resumen por máquina','Comparar'],map:['Mapa de la línea'],calc:['Cómo se calcula'],dg:['Diagnóstico de la línea']};
+var SEC={tl:['Línea de tiempo'],par:['Reparto del tiempo','Paradas por causa','Paradas, de más larga'],ala:['Alarmas'],oee:['OEE','Producción','Indicadores de LEGATO'],maq:['Resumen por máquina','Comparar'],map:['Mapa de la línea'],calc:['Cómo se calcula'],dg:['Diagnóstico de la línea'],obj:['Objetivos de máquinas']};
 var IDS={tlcard:'tl',mapcard:'map',cmpcard:'maq'};
-var TIT={res:['Análisis','Resumen'],tl:['Análisis','Línea de tiempo'],par:['Análisis','Paradas y causas'],ala:['Análisis','Alarmas'],oee:['Análisis','OEE y producción'],maq:['Análisis','Por máquina'],map:['Línea','Mapa de la línea'],calc:['Datos','Cómo se calcula'],dg:['Análisis','Diagnóstico']};
-function cur(){var h=location.hash.slice(1);return SEC[h]?h:'res'}
+var TIT={res:['Análisis','Resumen'],tl:['Análisis','Línea de tiempo'],par:['Análisis','Paradas y causas'],ala:['Análisis','Alarmas'],oee:['Análisis','OEE y producción'],maq:['Análisis','Por máquina'],map:['Línea','Mapa de la línea'],calc:['Datos','Cómo se calcula'],dg:['Análisis','Diagnóstico'],obj:['Administración','Objetivos de máquinas']};
+function cur(){var h=location.hash.slice(1);return SEC[h]&&(h!=='obj'||window.ZLT_ADMIN)?h:'res'}
 function secOf(c){if(IDS[c.id])return IDS[c.id];var h=c.querySelector('h2');if(!h)return null;var t=h.textContent.trim();for(var k in SEC)if(SEC[k].some(function(p){return t.indexOf(p)===0}))return k;return '?'}
 var pend=0;
 function apply(){pend=0;var k=cur(),out=document.getElementById('out');if(!out)return;
@@ -525,15 +660,15 @@ var rb=document.getElementById('report');if(rb)rb.addEventListener('click',funct
 setInterval(function(){post('/api/latido',{visible:document.visibilityState==='visible'})},30000);
 apply();})();
 </script>'''
-CLIENTE_JS='''<style>#drop,#file,#folderToggle,#clear,.card.dg{display:none!important}</style>
+CLIENTE_JS='''<style>#drop,#file,#folderToggle,#clear,#files,.card.dg{display:none!important}</style>
 <script>["dragover","drop"].forEach(t=>window.addEventListener(t,e=>{e.preventDefault();e.stopPropagation()},true));</script>'''
 def app_html(u):
     """La app (HTML) tal cual, con el menú lateral, la barra superior y el nombre nuevo inyectados."""
     raw=HTML.read_text(encoding='utf-8')
     for a,b in (('<title>MAG Paradas · Control</title>',f'<title>{APP_NOMBRE}</title>'),('<h1>MAG <span>PARADAS</span></h1>','<h1>ZLT <span>REPORT</span></h1>'),
-                ('<p>ZLT LEGATO · GGH + MGH ·',f'<p>{APP_SUB} · GGH + MGH ·'),('<footer>MAG Paradas ·',f'<footer>{APP_NOMBRE} ·')):
+                ('<p>ZLT LEGATO · GGH + MGH ·',f'<p>{APP_SUB} · GGH + MGH ·'),('<footer>MAG Paradas ·',f'<footer>{APP_NOMBRE} v{VERSION} ·')):
         raw=raw.replace(a,b,1)
-    css=SHELL_CSS+'<style>.head .brand img{display:none}</style>'
+    css=SHELL_CSS+'<style>.head .brand img{display:none}</style>'+obj_js(u)
     i=raw.find('</head>'); raw=raw[:i]+css+raw[i:] if i>=0 else css+raw
     i=raw.find('<body'); j=raw.find('>',i)+1 if i>=0 else -1
     if j>0: raw=raw[:i]+'<body class="z-shell">'+side_html(u,'res')+top_html(u,'Análisis','Resumen')+raw[j:]
@@ -586,6 +721,11 @@ class Handler(BaseHTTPRequestHandler):
         if n>100_000: return {}
         try: return json.loads(self.rfile.read(n) or b'{}')
         except Exception: return {}
+    def vista_cliente(self):
+        c=SimpleCookie()
+        try: c.load(self.headers.get('Cookie',''))
+        except Exception: return False
+        return VISTA_C in c and c[VISTA_C].value=='cliente'
     def cookie_hdr(self,tok,max_age=SESION_MAX):
         return ('Set-Cookie',f'{COOKIE}={tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}')
 
@@ -619,14 +759,22 @@ class Handler(BaseHTTPRequestHandler):
         if u.get('cambiar_clave') and p!='/cuenta':
             if p.startswith('/api/'): return self.js({'ok':False,'error':'Cambia tu contraseña provisional (Mi cuenta)'},403)
             return self.go('/cuenta')
+        if p=='/api/version': return self.js({'ok':True,'version':VERSION,'fecha':VERSION_FECHA,'cambios':[{'version':v,'fecha':f,'titulo':t,'cambios':xs} for v,f,t,xs in VERSIONES]})
         if p=='/api/yo': return self.js({'ok':True,'usuario':u['usuario'],'nombre':u['nombre'],'rol':u['rol']})
         if p=='/cuenta': return self.send(cuenta_page(u,obligatorio=u.get('cambiar_clave')),'text/html; charset=utf-8')
+        if p=='/api/objetivos': return self.js({'ok':True,'obj':objetivos()})
         if p=='/api/files':
             sig=parse_qs(url.query).get('sig',[None])[0]
             try: body=collect(sig)
             except Exception as e: body={'ok':False,'error':str(e)}
             return self.js(body)
+        if p=='/vista':                                 # administrador: ver la web como un usuario (cliente) y volver
+            if u['rol']!='admin': return self.go('/')
+            cli=parse_qs(url.query).get('modo',[''])[0]=='cliente'
+            log(u['usuario'],self.ip(),'vista_cliente' if cli else 'vista_admin')
+            return self.go('/#res',[('Set-Cookie',f'{VISTA_C}={"cliente" if cli else "x"}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESION_MAX if cli else 0}')])
         if p in ('/','/index.html'):
+            if u['rol']=='admin' and self.vista_cliente(): u=dict(u,rol='cliente',como=True)
             return self.send(app_html(u).encode('utf-8'),'text/html; charset=utf-8')
         if p.startswith('/3d/') and p[4:] in H3D and (ROOT/H3D[p[4:]][0]).exists():
             return self.send((ROOT/H3D[p[4:]][0]).read_bytes(),'text/html; charset=utf-8')
@@ -742,6 +890,14 @@ class Handler(BaseHTTPRequestHandler):
             log(u['usuario'],ip,'informe' if inf else 'consulta',que)
             return self.js({'ok':True})
         if p=='/api/upload': return self.upload(u)
+        if p=='/api/admin/objetivos':
+            if u['rol']!='admin': return self.js({'ok':False,'error':'Solo administradores'},403)
+            if self.headers.get('X-ZLT')!='1': return self.js({'ok':False,'error':'petición no válida'},400)
+            ob,err=guardar_objetivos(u['usuario'],self.body_json())
+            if err: return self.js({'ok':False,'error':err})
+            ult=(ob.get('log') or [{}])[-1]
+            log(u['usuario'],ip,'objetivos',(('desde '+ult.get('desde')) if ult.get('desde') else 'todos los días')+' · '+', '.join(f"{k} {a if a is not None else 'def'}→{b if b is not None else 'def'}" for k,(a,b) in (ult.get('cambios') or {}).items())[:300])
+            return self.js({'ok':True,'obj':ob})
         if p=='/api/admin/accion':
             if u['rol']!='admin': return self.js({'ok':False,'error':'Solo administradores'},403)
             if self.headers.get('X-ZLT')!='1': return self.js({'ok':False,'error':'petición no válida'},400)
@@ -859,7 +1015,9 @@ def _mt(p):
     try: return p.stat().st_mtime
     except OSError: return 0
 def version_info():
-    return {'iniciado':_fecha(INICIO),'programa':_fecha(_mt(SELF)),'app':_fecha(_mt(HTML)),'puerto':PORT}
+    try: hv=html_version(HTML.read_text(encoding='utf-8'))
+    except OSError: hv=''
+    return {'iniciado':_fecha(INICIO),'programa':_fecha(_mt(SELF)),'app':_fecha(_mt(HTML)),'puerto':PORT,'version':VERSION,'version_app':hv}
 def vigilar(server):
     """Cada 3 s: si cambia este .py (p. ej. sincronizado desde OneDrive) se reinicia solo;
     si alguien edita ADMIN/usuarios.json a mano, se recarga."""
