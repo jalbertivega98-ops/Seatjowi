@@ -40,6 +40,25 @@ USUARIOS (hay que entrar con usuario y contrasena)
   si la borras, la web pide crear de nuevo un administrador desde este PC.
 - Si alguien falla 5 veces la contrasena, esa IP queda bloqueada 10 minutos.
 
+OBJETIVOS DE MAQUINAS (solo administrador)
+- Menu Administracion > Objetivos de maquinas: piezas por turno de 8 h de cada MAG,
+  granalladora ALJU y lavadora Bautermic (los porticos no tienen objetivo). Vacio = por defecto (MAG MGH 123,
+  GGH 105; el resto sin objetivo). 0 = fuera de produccion (no cuenta en el OEE).
+- Se pueden aplicar a todos los dias o desde una fecha. Se guardan en ADMIN/objetivos.json
+  con historial de quien los cambio. OEE, Rendimiento, mapa y Diagnostico los usan al momento.
+
+MAPA DE LA LINEA
+- El EWAB llega desde la ALJU a la zona de carga de cada fila; el portico coge las piezas de 2 en 2,
+  las deja en las MAG y lleva las mecanizadas a la zona de descarga, de donde sale el EWAB a lavar.
+  Entre carga y descarga no hay EWAB. Piezas MGH (carcasa de motor) y GGH (carcasa de reductora)
+  con forma orientativa (Designer.png). Al actualizar, copiar tambien LINEA_MAG_3D.html.
+
+VER COMO USUARIO (solo administrador)
+- Menu Administracion > Ver como usuario: la web se ve exactamente como la ve un usuario (cliente).
+  Arriba sale el boton dorado "Volver a administrador" (tambien en el menu de tu nombre).
+- En la vista de usuario los controles (dia, turno, flechas, AHORA, maquina e informe) van dentro
+  del recuadro del dia. Los administradores siguen con la barra completa.
+
 -------------------------------------------------------------------------------
 ZLT LEGATO MAG - PARADAS
 

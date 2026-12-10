@@ -32,3 +32,11 @@ Cada vez que se pasa algo a producción se crea una rama fija `productivo-AAAA-M
 5. Compruebas en el *Panel admin* de producción la fecha del programa y de la app.
 
 **Volver atrás:** descarga la rama `productivo-` anterior y copia sus ficheros de `proyecto_prod` igual que en el paso 4.
+
+## Número de versión
+La web enseña la versión en el menú lateral (p. ej. `v25 · 10/12/2026`), en la pantalla de acceso y en el pie de la app.
+Al hacer clic se abre el **registro de cambios** con lo hecho en cada versión.
+- La lista está al principio de `paradas_servidor.py` (`VERSIONES`). Para una versión nueva se añade una entrada **arriba**.
+- La app HTML lleva su número en `<meta name="zlt-version" content="…">`. Si no coincide con el del servidor,
+  el *Panel admin* avisa en rojo (has copiado uno de los dos ficheros y no el otro).
+- `proyecto_prod/` y `proyecto_cons/` deben tener la misma versión cuando se pasa a producción.

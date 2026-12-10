@@ -14,6 +14,21 @@ EN EL PC 10.201.221.163
    ABRIR_PUERTO_8081_CORTAFUEGOS_admin.bat.
 4. El PC no puede apagarse, suspenderse ni cerrar sesion. Si se reinicia, repite el paso 2.
 
+ACTUALIZAR SIN TOCAR EL SERVIDOR (por ejemplo editando desde tu PC en OneDrive)
+- ZLT_LEGATO_PARADAS_Aplicacion.html (diseno, app): se usa al momento. Basta con
+  sustituirlo y que los companeros recarguen la pagina (F5).
+- paradas_servidor.py (accesos, login, panel): el servidor lo detecta y se reinicia solo
+  en unos segundos, en el mismo puerto y sin echar a nadie. Si el fichero nuevo tiene un
+  error, NO se aplica y sigue funcionando la version anterior (sale en la ventana negra
+  y en el registro del panel como "actualizacion_fallida").
+- Usuarios y contrasenas: desde el Panel admin, sin reiniciar nada.
+- En el Panel admin, arriba, sale desde cuando esta en marcha y la fecha de cada fichero:
+  asi compruebas que tu cambio ya esta aplicado.
+- NO sustituyas INICIAR_PARADAS.bat con la ventana abierta (ciérrala antes).
+- Si la carpeta esta en OneDrive: clic derecho > "Mantener siempre en este dispositivo".
+- Nunca sustituyas ni borres las carpetas ADMIN y DATOS_PARADAS.
+- Si el servidor se para por un error, la ventana lo vuelve a arrancar a los 15 segundos.
+
 USUARIOS (hay que entrar con usuario y contrasena)
 - VRZYBAB = Administrador: ve todo, sube CSV y tiene el "Panel admin".
 - SCANO04 = Cliente: solo consulta. No ve la zona de subida ni puede subir nada.
@@ -24,6 +39,25 @@ USUARIOS (hay que entrar con usuario y contrasena)
 - Todo se guarda en la carpeta ADMIN (usuarios.json y registro.csv). No la borres:
   si la borras, la web pide crear de nuevo un administrador desde este PC.
 - Si alguien falla 5 veces la contrasena, esa IP queda bloqueada 10 minutos.
+
+OBJETIVOS DE MAQUINAS (solo administrador)
+- Menu Administracion > Objetivos de maquinas: piezas por turno de 8 h de cada MAG,
+  granalladora ALJU y lavadora Bautermic (los porticos no tienen objetivo). Vacio = por defecto (MAG MGH 123,
+  GGH 105; el resto sin objetivo). 0 = fuera de produccion (no cuenta en el OEE).
+- Se pueden aplicar a todos los dias o desde una fecha. Se guardan en ADMIN/objetivos.json
+  con historial de quien los cambio. OEE, Rendimiento, mapa y Diagnostico los usan al momento.
+
+MAPA DE LA LINEA
+- El EWAB llega desde la ALJU a la zona de carga de cada fila; el portico coge las piezas de 2 en 2,
+  las deja en las MAG y lleva las mecanizadas a la zona de descarga, de donde sale el EWAB a lavar.
+  Entre carga y descarga no hay EWAB. Piezas MGH (carcasa de motor) y GGH (carcasa de reductora)
+  con forma orientativa (Designer.png). Al actualizar, copiar tambien LINEA_MAG_3D.html.
+
+VER COMO USUARIO (solo administrador)
+- Menu Administracion > Ver como usuario: la web se ve exactamente como la ve un usuario (cliente).
+  Arriba sale el boton dorado "Volver a administrador" (tambien en el menu de tu nombre).
+- En la vista de usuario los controles (dia, turno, flechas, AHORA, maquina e informe) van dentro
+  del recuadro del dia. Los administradores siguen con la barra completa.
 
 -------------------------------------------------------------------------------
 ZLT LEGATO MAG - PARADAS
