@@ -21,7 +21,11 @@ if not defined PY (
   exit /b 1
 )
 echo Usando: %PY%
+:arranque
 %PY% paradas_servidor.py
+if %errorlevel%==3 goto arranque
 echo.
-echo El servidor se ha detenido.
-pause
+echo El servidor se ha parado. Se vuelve a arrancar en 15 segundos.
+echo (Para pararlo del todo, cierra esta ventana.)
+timeout /t 15 /nobreak >nul
+goto arranque
