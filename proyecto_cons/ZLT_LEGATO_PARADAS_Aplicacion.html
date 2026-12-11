@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head>
-<meta charset="utf-8"><meta name="zlt-version" content="25">
+<meta charset="utf-8"><meta name="zlt-version" content="26">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MAG Paradas · Control</title>
 <style>
@@ -451,7 +451,9 @@ function parseFile(f){
  for(let c of cols){
   if(/EWAB/i.test(c.name))continue;   // transporte EWAB (ciclo, zonas, contadores de descarga): no se usa; la producción de la línea es la de la Elwema
   let nn=norm(c.name.replace(/^[^:]*\./,'')),kind=null,type=null;
-  for(let s of [...STOPS,...INFO])if(s.re.test(nn)){kind=s.k;type='bool';break}
+  // estados: sin el prefijo de máquina ("GGH_MAG1056: Flt" → "flt"); si no, los nombres en inglés (^flt$, ^modman$…) no se reconocían
+  let nb=norm(c.name.replace(/^[^:]*:\s*/,'').replace(/^[^:]*\./,''));
+  for(let s of [...STOPS,...INFO])if(s.re.test(nb)){kind=s.k;type='bool';break}
   if(!kind)for(let s of NUMS)if(s.re.test(nn)){kind=s.k;type='num';break}
   let ev=[];
   for(let r of rows){let t=r[c.i]&&parseTs(r[c.i]);if(!t)continue;let v=(r[c.i+1]||'').trim();
@@ -459,6 +461,8 @@ function parseFile(f){
   ev.sort((a,b)=>a[0]-b[0]);
   sigs.push({name:c.name,id:c.id,kind,type,mach:machineOf(c.name)||machOfId(c.id),ev});
  }
+ // fin de los datos de este fichero: una señal que deja de venir en exports posteriores no se alarga más allá de aquí
+ let fEnd=Math.max(...sigs.map(s=>s.ev.length?s.ev[s.ev.length-1][0]:-Infinity));sigs.forEach(s=>s.fEnd=fEnd);
  let ms=[...new Set(sigs.map(s=>s.mach).filter(Boolean))];
  if(ms.length===1)sigs.forEach(s=>s.mach=ms[0]);
  else if(ms.length>1){
@@ -472,10 +476,10 @@ function build(){
  let M=new Map(),miss=[],spans=[];
  for(let f of allFiles())for(let s of parseFile(f)){
   if(s.alarm){let sp=spans.find(x=>x.f===f.name);if(!sp)spans.push(sp={f:f.name,a:s.a,b:s.a});sp.a=Math.min(sp.a,s.a);sp.b=Math.max(sp.b,s.a)}
-  if(!M.has(s.mach))M.set(s.mach,{id:s.mach,sig:new Map(),names:new Map(),alarms:[]});
+  if(!M.has(s.mach))M.set(s.mach,{id:s.mach,sig:new Map(),names:new Map(),alarms:[],sigEnd:new Map()});
   let m=M.get(s.mach),key=s.kind;
   if(s.alarm){m.alarms.push(s);continue}
-  let prev=m.sig.get(key)||[];prev.push(...s.ev);m.sig.set(key,prev);m.names.set(key,s.name)}
+  let prev=m.sig.get(key)||[];prev.push(...s.ev);m.sig.set(key,prev);m.names.set(key,s.name);m.sigEnd.set(key,Math.max(m.sigEnd.get(key)||-Infinity,s.fEnd))}
  for(let [id,m] of [...M]){
   let seen=new Set();m.alarms=m.alarms.filter(x=>{let k=x.a+'|'+x.b+'|'+x.text;if(seen.has(k))return false;seen.add(k);return true}).sort((x,y)=>x.a-y.a);
   if(!m.sig.size){warns.push(`${id}: hay alarmas pero falta el Histórico de Valores con los estados de esa máquina. Cárgalo para cruzarlas con las paradas.`);M.delete(id);continue}
@@ -487,7 +491,8 @@ function build(){
   for(let [k,ev] of m.sig){if(!META.has(k)||k==='TRAB')continue;// Un false inicial indica que ya estaba activa desde el inicio, salvo que venga repetido (false,false): eso no es un cambio real
    let out=[],cur=ev.length&&!ev[0][1]&&!(ev.length>1&&!ev[1][1])?m.t0:null;
    for(let [t,v] of ev){if(v&&cur===null)cur=t;else if(!v&&cur!==null){if(t>cur)out.push([cur,t]);cur=null}}
-   if(cur!==null)out.push([cur,m.t1]);m.iv.set(k,out)}
+   // abierta al final: hasta el fin de los datos, salvo que la señal ya no venga en los ficheros más nuevos (entonces, hasta el último que la traía)
+   if(cur!==null){let se=m.sigEnd.get(k),dEnd=Math.max(...m.sigEnd.values()),e=se>cur&&se<dEnd-H?se:m.t1;out.push([cur,e])}m.iv.set(k,out)}
   // línea de estado resultante (exclusiva, por prioridad)
   let cuts=new Set([m.t0,m.t1]);for(let k of STOPS.map(s=>s.k))for(let [a,b] of m.iv.get(k)||[]){cuts.add(a);cuts.add(b)}
   let ts=[...cuts].filter(t=>t>=m.t0&&t<=m.t1).sort((a,b)=>a-b),seg=[];
