@@ -182,7 +182,8 @@ APP_NOMBRE='ZLT Report'; APP_SUB='Aluminio 5NP'
 VERSIONES=[
  ('26','11/12/2026','MAG 1056: estados en inglés',[
    'Los estados de la MAG 1056 (Flt, ProtAreaOpn, ModMan, CycStp, Starved, EStop, Blocked) se vuelven a leer en los exports nuevos de LEGATO, que ponen delante el nombre de la máquina ("GGH_MAG1056: Flt").',
-   'Antes se descartaban: la 1056 salía trabajando aunque estuviera parada, o se quedaba pintado hasta el final el último estado de un export antiguo.']),
+   'Antes se descartaban: la 1056 salía trabajando aunque estuviera parada, o se quedaba pintado hasta el final el último estado de un export antiguo.',
+   'Una señal que deja de venir en los exports nuevos (p. ej. EStop de la 1056) ya no se alarga hasta hoy: se corta donde acaba el último fichero que la traía.']),
  ('25','10/12/2026','Número de versión y registro de cambios',[
    'Número de versión visible en el menú lateral, en la pantalla de acceso y en el pie de la app.',
    'Al hacer clic en el número se abre este registro con lo que se ha hecho en cada versión.',
