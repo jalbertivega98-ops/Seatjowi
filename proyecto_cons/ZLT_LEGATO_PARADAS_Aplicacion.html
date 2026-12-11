@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head>
-<meta charset="utf-8"><meta name="zlt-version" content="25">
+<meta charset="utf-8"><meta name="zlt-version" content="26">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MAG Paradas · Control</title>
 <style>
@@ -451,7 +451,9 @@ function parseFile(f){
  for(let c of cols){
   if(/EWAB/i.test(c.name))continue;   // transporte EWAB (ciclo, zonas, contadores de descarga): no se usa; la producción de la línea es la de la Elwema
   let nn=norm(c.name.replace(/^[^:]*\./,'')),kind=null,type=null;
-  for(let s of [...STOPS,...INFO])if(s.re.test(nn)){kind=s.k;type='bool';break}
+  // estados: sin el prefijo de máquina ("GGH_MAG1056: Flt" → "flt"); si no, los nombres en inglés (^flt$, ^modman$…) no se reconocían
+  let nb=norm(c.name.replace(/^[^:]*:\s*/,'').replace(/^[^:]*\./,''));
+  for(let s of [...STOPS,...INFO])if(s.re.test(nb)){kind=s.k;type='bool';break}
   if(!kind)for(let s of NUMS)if(s.re.test(nn)){kind=s.k;type='num';break}
   let ev=[];
   for(let r of rows){let t=r[c.i]&&parseTs(r[c.i]);if(!t)continue;let v=(r[c.i+1]||'').trim();

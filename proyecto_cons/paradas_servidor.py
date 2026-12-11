@@ -180,6 +180,9 @@ APP_NOMBRE='ZLT Report'; APP_SUB='Aluminio 5NP'
 # ---------------------------- versión y registro de cambios ----------------------------
 # Al hacer un cambio: añade una entrada ARRIBA del todo con el número siguiente. La web muestra la primera.
 VERSIONES=[
+ ('26','11/12/2026','MAG 1056: estados en inglés',[
+   'Los estados de la MAG 1056 (Flt, ProtAreaOpn, ModMan, CycStp, Starved, EStop, Blocked) se vuelven a leer en los exports nuevos de LEGATO, que ponen delante el nombre de la máquina ("GGH_MAG1056: Flt").',
+   'Antes se descartaban: la 1056 salía trabajando aunque estuviera parada, o se quedaba pintado hasta el final el último estado de un export antiguo.']),
  ('25','10/12/2026','Número de versión y registro de cambios',[
    'Número de versión visible en el menú lateral, en la pantalla de acceso y en el pie de la app.',
    'Al hacer clic en el número se abre este registro con lo que se ha hecho en cada versión.',
