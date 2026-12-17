@@ -17,7 +17,7 @@ VERSION RED: escucha en 0.0.0.0:8081, accesible desde otros PCs de la red de pla
   se guardan en ADMIN/objetivos.json con historial y la app los usa para OEE, Rendimiento y Diagnóstico.
 - Versión: lista VERSIONES (más abajo). La web la enseña en el menú lateral y al hacer clic abre el registro de cambios.
 """
-import gzip, hashlib, io, json, re, socket, sys, threading, webbrowser, zipfile
+import csv, gzip, hashlib, io, json, re, socket, sys, threading, webbrowser, zipfile
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
@@ -119,12 +119,56 @@ def manifest(known_sig=None):
     body['files']=[{'name':f['name'],'src':f['src'],'k':f['k'],'d0':f['d0'],'d1':f['d1'],'size':len(f['text'])} for f in fs]
     return body
 
+# ---- Histórico de Valores ya "troceado" por el servidor (una vez por fichero) ----
+# El CSV de LEGATO es una tabla casi vacía (pares de columnas fecha/valor por señal). Aquí se separa por columnas,
+# se quitan las celdas vacías y las fechas se pasan a número. La web hace con esto exactamente los mismos cálculos
+# que con el CSV, pero recibe ~4 veces menos datos y no tiene que leer el texto celda a celda.
+_TS=re.compile(r'(\d{1,2})/(\d{1,2})/(\d{4}),?\s+(\d{1,2}):(\d{2}):?(\d{2})?')
+_TSCOL=re.compile(r'^(.*) \((\d+)\) timestamp$')
+_DIM=[31,29,31,30,31,30,31,31,30,31,30,31]
+def _dias(y,m,d):            # días desde 1970-01-01 (calendario, sin zona horaria)
+    y-=m<=2; era=y//400; yoe=y-era*400; doy=(153*(m+(-3 if m>2 else 9))+2)//5+d-1
+    return era*146097+yoe*365+yoe//4-yoe//100+doy-719468
+def trocear(text):
+    """Devuelve {'head':[...],'cols':{i:[fechas,valores]}} o None si no es un Histórico de Valores.
+    fechas = segundos 'de reloj' (hora local tal cual viene en el CSV); si una fecha es rara se deja el texto."""
+    t=text.lstrip('\ufeff')
+    l0=next((l for l in t.split('\n',2) if not l.lower().startswith('sep=')),'')
+    rows=list(csv.reader(io.StringIO(t,newline=''),delimiter='\t' if '\t' in l0 and ';' not in l0 else ';',quotechar='"',doublequote=True))
+    if rows and rows[0] and rows[0][0].lower().startswith('sep='): rows.pop(0)
+    head=rows.pop(0) if rows else []
+    idx=[i for i,h in enumerate(head) if _TSCOL.match(h.strip()) and 'ewab' not in h.lower()]
+    if not idx or any(h.strip().lower() in ('hora inicio','texto') for h in head): return None
+    cols={};memo={}
+    for i in idx:
+        ts=[];vs=[]
+        for r in rows:
+            c=r[i] if i<len(r) else ''
+            if not c: continue
+            v=memo.get(c)
+            if v is None:
+                m=_TS.search(c)
+                if not m: v=False
+                else:
+                    d,mo,y,hh,mi,ss=int(m[1]),int(m[2]),int(m[3]),int(m[4]),int(m[5]),int(m[6] or 0)
+                    v=((_dias(y,mo,d)*24+hh)*60+mi)*60+ss if 1<=mo<=12 and 1<=d<=_DIM[mo-1] and hh<24 and mi<60 and ss<60 else c
+                memo[c]=v
+            if v is False: continue
+            ts.append(v); vs.append((r[i+1] if i+1<len(r) else '').strip())
+        cols[i]=[ts,vs]
+    return {'head':head,'cols':cols}
+
 def file_gz(k):
     with _files_lock:
         if k in _file_gz: return _file_gz[k]
     f=next((f for f in collect()['files'] if f['k']==k),None)
     if not f: return None
-    gz=gzip.compress(json.dumps({'name':f['name'],'src':f['src'],'k':f['k'],'text':f['text']},ensure_ascii=False,separators=(',',':')).encode('utf-8'),5)
+    try: pre=trocear(f['text'])
+    except Exception: pre=None          # si algo no cuadra, la web lee el CSV como siempre
+    obj={'name':f['name'],'src':f['src'],'k':f['k']}
+    if pre: obj['pre']=pre
+    else: obj['text']=f['text']
+    gz=gzip.compress(json.dumps(obj,ensure_ascii=False,separators=(',',':')).encode('utf-8'),5)
     with _files_lock: _file_gz[k]=gz
     return gz
 _files_lock=threading.Lock()
@@ -225,6 +269,10 @@ APP_NOMBRE='ZLT Report'; APP_SUB='Aluminio 5NP'
 # ---------------------------- versión y registro de cambios ----------------------------
 # Al hacer un cambio: añade una entrada ARRIBA del todo con el número siguiente. La web muestra la primera.
 VERSIONES=[
+ ('29','17/12/2026','Los CSV se procesan en el servidor',[
+   'El servidor trocea una sola vez cada Histórico de Valores (separa las señales, quita las celdas vacías y pasa las fechas a número).',
+   'Cada PC recibe unas 4 veces menos datos y ya no lee el CSV celda a celda: la web tarda mucho menos en tener los datos listos.',
+   'Los cálculos (paradas, OEE, piezas, diagnóstico) son los mismos.']),
  ('28','17/12/2026','Solo se descarga lo nuevo',[
    'La web descarga solo los ficheros que le faltan: cuando entra un CSV nuevo en DATOS_PARADAS ya no se vuelve a bajar todo.',
    'Cada fichero se procesa una sola vez; al llegar uno nuevo solo se procesa ese.',

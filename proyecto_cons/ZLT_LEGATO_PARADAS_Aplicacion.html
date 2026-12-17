@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head>
-<meta charset="utf-8"><meta name="zlt-version" content="28">
+<meta charset="utf-8"><meta name="zlt-version" content="29">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MAG Paradas · Control</title>
 <style>
@@ -442,10 +442,18 @@ function parseAlarms(f,rows,head){
   out.push({alarm:true,mach:ln[0].toUpperCase()+(ex||(/p[oó]rtico/i.test(nodo)?'-P':'-')+dg[1]),a,b:b&&b>a?b:a+1000,text:alarmGroup(r[iT]||'(sin texto)')})}
  if(noMach)warns.push(`"${f.name}": ${noMach} alarmas sin máquina reconocible en "Nodo".`);
  return out}
+// fechas que manda el servidor ya troceadas (segundos "de reloj"): misma hora local que parseTs, calculada 1 vez por hora
+const HORAS=new Map();
+const relojMs=x=>{if(typeof x!=='number')return parseTs(x);let h=Math.floor(x/3600),b=HORAS.get(h);
+ if(b===undefined){let d=new Date(h*3600000);b=new Date(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),d.getUTCHours()).getTime();HORAS.set(h,b)}return b+(x-h*3600)*1000};
+const BOOLS=new Map();const boolOfC=v=>{let b=BOOLS.get(v);if(b===undefined){b=boolOf(v);BOOLS.set(v,b)}return b};
 function parseFile(f){
- let rows=splitCsv(f.text.replace(/^\uFEFF/,''));
- if(rows.length&&/^sep=/i.test(rows[0][0]))rows.shift();
- let head=(rows.shift()||[]).map(h=>fixMoji(h.trim()));let cols=[];
+ let rows=[],head;
+ if(f.pre)head=f.pre.head.map(h=>fixMoji(h.trim()));   // Histórico de Valores troceado por el servidor (v29)
+ else{rows=splitCsv(f.text.replace(/^\uFEFF/,''));
+  if(rows.length&&/^sep=/i.test(rows[0][0]))rows.shift();
+  head=(rows.shift()||[]).map(h=>fixMoji(h.trim()))}
+ let cols=[];
  if(head.some(h=>norm(h)==='hora inicio')&&head.some(h=>norm(h)==='texto'))return parseAlarms(f,rows,head);
  for(let i=0;i<head.length;i++){let m=head[i].match(/^(.*) \((\d+)\) timestamp$/);if(m)cols.push({i,name:m[1],id:m[2]})}
  if(!cols.length){warns.push(`"${f.name}" no es un Histórico de Valores ni un Histórico de Alarmas de LEGATO.`);return []}
@@ -458,8 +466,11 @@ function parseFile(f){
   for(let s of [...STOPS,...INFO])if(s.re.test(nb)){kind=s.k;type='bool';break}
   if(!kind)for(let s of NUMS)if(s.re.test(nn)){kind=s.k;type='num';break}
   let ev=[];
-  for(let r of rows){let t=r[c.i]&&parseTs(r[c.i]);if(!t)continue;let v=(r[c.i+1]||'').trim();
-   if(type==='bool'){let b=boolOf(v);if(b!==null)ev.push([t,b])}else ev.push([t,num(v)])}
+  if(f.pre){let d=f.pre.cols[c.i]||[[],[]],ts=d[0],vs=d[1];
+   for(let j=0;j<ts.length;j++){let t=relojMs(ts[j]);if(!t)continue;let v=vs[j];
+    if(type==='bool'){let b=boolOfC(v);if(b!==null)ev.push([t,b])}else ev.push([t,num(v)])}}
+  else for(let r of rows){let t=r[c.i]&&parseTs(r[c.i]);if(!t)continue;let v=(r[c.i+1]||'').trim();
+   if(type==='bool'){let b=boolOfC(v);if(b!==null)ev.push([t,b])}else ev.push([t,num(v)])}
   ev.sort((a,b)=>a[0]-b[0]);
   sigs.push({name:c.name,id:c.id,kind,type,mach:machineOf(c.name)||machOfId(c.id),ev});
  }
@@ -5182,7 +5193,7 @@ async function syncFolder(force){
   let falta=want.filter(f=>!FOLDER.cache.has(f.k)),hechos=0;
   if(falta.length){FOLDER.info=`📁 Descargando ${falta.length} fichero(s) de DATOS_PARADAS…`;render()}
   // se descargan de 3 en 3; cada fichero se guarda en el navegador (no se vuelve a descargar mientras no cambie)
-  let cola=[...falta];const uno=async()=>{for(let f;(f=cola.shift());){let x=await fetch('/api/file?k='+f.k);if(!x.ok)throw new Error('fichero '+f.name);FOLDER.cache.set(f.k,await x.json());hechos++}};
+  let cola=[...falta];const uno=async()=>{for(let f;(f=cola.shift());){let x=await fetch('/api/file?f=2&k='+f.k);if(!x.ok)throw new Error('fichero '+f.name);FOLDER.cache.set(f.k,await x.json());hechos++}};
   await Promise.all([uno(),uno(),uno()]);
   let keep=new Set(j.files.map(f=>f.k));for(let k of [...FOLDER.cache.keys()])if(!keep.has(k))FOLDER.cache.delete(k);
   let nuevos=want.map(f=>FOLDER.cache.get(f.k)),cambio=nuevos.length!==FOLDER.files.length||nuevos.some((f,i)=>f!==FOLDER.files[i]);
