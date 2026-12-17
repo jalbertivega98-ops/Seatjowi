@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head>
-<meta charset="utf-8"><meta name="zlt-version" content="27">
+<meta charset="utf-8"><meta name="zlt-version" content="28">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MAG Paradas · Control</title>
 <style>
@@ -271,6 +271,7 @@ body.pt-dock .pt-ctl{display:flex;flex-wrap:wrap;align-items:end;gap:8px;flex-ba
   <label>Turno<select id="shift"><option value="ALL">Día completo</option><option value="TM">TM 06-14</option><option value="TT">TT 14-22</option><option value="TN">TN 22-06</option></select></label>
   <div class="shnav"><button id="shPrev" title="Turno anterior (tecla ←)" aria-label="Turno anterior">◀</button><button id="shNext" title="Turno siguiente (tecla →)" aria-label="Turno siguiente">▶</button><button id="shNow" class="now" title="Ir al turno en curso">AHORA</button></div>
   <label>Máquina<select id="mach"></select></label>
+  <label id="diasL" style="display:none" title="Cuántos días de la carpeta DATOS_PARADAS se cargan. Menos días = la web carga antes.">Datos<select id="dias"><option value="7">Últimos 7 días</option><option value="14">Últimos 14 días</option><option value="31">Último mes</option><option value="0">Todo</option></select></label>
   <button id="folderToggle" style="display:none">Pausar carpeta</button>
   <button id="clear" title="Vacía la web. No borra los CSV del disco.">Borrar datos</button>
   <button id="report" class="gold" title="Informe de la selección actual para imprimir o guardar como PDF">📄 Generar informe</button>
@@ -420,7 +421,7 @@ function splitCsv(text){
 
 // ---------- estado ----------
 let FILES=[];   // {name,text} arrastrados a mano (se guardan en el navegador)
-const FOLDER={on:true,sig:null,files:[],info:'',ok:false};   // ficheros de DATOS_PARADAS (vía INICIAR_PARADAS.bat)
+const FOLDER={on:true,sig:null,files:[],info:'',ok:false,cache:new Map(),dias:14};   // ficheros de DATOS_PARADAS (vía INICIAR_PARADAS.bat)
 const allFiles=()=>{let names=new Set(FOLDER.files.map(f=>f.name));return [...FOLDER.files,...FILES.filter(f=>!names.has(f.name))]};
 let DATA=null;  // {machines:Map(id->{sig:Map(kind->events)})}
 const warns=[];
@@ -471,10 +472,13 @@ function parseFile(f){
  else warns.push(`"${f.name}": no encuentro el nombre de la máquina (p. ej. "MGH_MAG1053: OEE"). Añade al export una señal con el nombre de la máquina, como Producción Real u OEE.`);
  return sigs.filter(s=>s.mach&&s.kind)}
 
+// cada fichero se lee una sola vez: si llega uno nuevo, solo se procesa ese (los avisos del fichero se guardan con él)
+const PARSED=new WeakMap();
+function parseCached(f){let c=PARSED.get(f);if(c){warns.push(...c.w);return c.s}let n=warns.length,s=parseFile(f);PARSED.set(f,{s,w:warns.slice(n)});return s}
 function build(){
  warns.length=0;
  let M=new Map(),miss=[],spans=[];
- for(let f of allFiles())for(let s of parseFile(f)){
+ for(let f of allFiles())for(let s of parseCached(f)){
   if(s.alarm){let sp=spans.find(x=>x.f===f.name);if(!sp)spans.push(sp={f:f.name,a:s.a,b:s.a});sp.a=Math.min(sp.a,s.a);sp.b=Math.max(sp.b,s.a)}
   if(!M.has(s.mach))M.set(s.mach,{id:s.mach,sig:new Map(),names:new Map(),alarms:[],sigEnd:new Map()});
   let m=M.get(s.mach),key=s.kind;
@@ -5157,9 +5161,33 @@ document.addEventListener('mousemove',e=>{let t=e.target.closest('[data-tip]');i
  let x=e.clientX+12;if(x+tip.offsetWidth>innerWidth-8)x=e.clientX-tip.offsetWidth-12;tip.style.left=x+'px';tip.style.top=(e.clientY+14)+'px'});
 // ---------- sincronización con la carpeta DATOS_PARADAS (solo al abrir con INICIAR_PARADAS.bat) ----------
 const FOLDER_KEY='magParadasFolder';
+const DIAS_KEY='zltDiasCargados';
+const addDays=(k,n)=>{let [y,m,d]=k.split('-').map(Number);let t=new Date(y,m-1,d+n);return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0')};
 async function syncFolder(force){
  if(location.protocol==='file:'||!FOLDER.on)return;
- try{let r=await fetch('/api/files'+(FOLDER.sig&&!force?'?sig='+encodeURIComponent(FOLDER.sig):''),{cache:'no-store'});let j=await r.json();if(!j.ok)throw new Error(j.error||'error');
+ try{let r=await fetch('/api/manifest'+(FOLDER.sig&&!force?'?sig='+encodeURIComponent(FOLDER.sig):''),{cache:'no-store'});
+  if(r.status===404)return syncFolderTodo();   // servidor antiguo
+  let j=await r.json();if(!j.ok)throw new Error(j.error||'error');
+  let hora=new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
+  if(j.unchanged){FOLDER.ok=true;FOLDER.info=FOLDER.info.replace(/comprobado \d\d:\d\d/,'comprobado '+hora);render();return}
+  // solo los ficheros de los últimos N días (contando desde el día más reciente con datos); 0 = todos
+  let last=j.files.reduce((m,f)=>f.d1>m?f.d1:m,''),desde=FOLDER.dias&&last?addDays(last,-FOLDER.dias):'';
+  let want=j.files.filter(f=>!desde||!f.d1||f.d1>=desde);
+  let falta=want.filter(f=>!FOLDER.cache.has(f.k)),hechos=0;
+  if(falta.length){FOLDER.info=`📁 Descargando ${falta.length} fichero(s) de DATOS_PARADAS…`;render()}
+  // se descargan de 3 en 3; cada fichero se guarda en el navegador (no se vuelve a descargar mientras no cambie)
+  let cola=[...falta];const uno=async()=>{for(let f;(f=cola.shift());){let x=await fetch('/api/file?k='+f.k);if(!x.ok)throw new Error('fichero '+f.name);FOLDER.cache.set(f.k,await x.json());hechos++}};
+  await Promise.all([uno(),uno(),uno()]);
+  let keep=new Set(j.files.map(f=>f.k));for(let k of [...FOLDER.cache.keys()])if(!keep.has(k))FOLDER.cache.delete(k);
+  let nuevos=want.map(f=>FOLDER.cache.get(f.k)),cambio=nuevos.length!==FOLDER.files.length||nuevos.some((f,i)=>f!==FOLDER.files[i]);
+  FOLDER.sig=j.sig;FOLDER.files=nuevos;FOLDER.ok=true;
+  let fuera=j.files.length-want.length;
+  FOLDER.info=`📁 DATOS_PARADAS · ${want.length} fichero(s)`+(fuera?` (desde ${esDay(desde)}; ${fuera} más antiguo(s) sin cargar: elige «Datos: Todo» para verlos)`:'')+` · comprobado ${hora}`+(j.errors&&j.errors.length?` · ${j.errors.length} con error`:'');
+  if(j.errors&&j.errors.length)console.warn(j.errors);
+  if(cambio)refresh();else render()}
+ catch(e){FOLDER.ok=false;FOLDER.sig=null;FOLDER.info='📁 No se pudo leer la carpeta ('+e.message+'). Se mantienen los datos actuales.';render()}}
+async function syncFolderTodo(){   // servidor anterior a la v28: descarga todos los ficheros de golpe
+ try{let r=await fetch('/api/files'+(FOLDER.sig?'?sig='+encodeURIComponent(FOLDER.sig):''),{cache:'no-store'});let j=await r.json();if(!j.ok)throw new Error(j.error||'error');
   let hora=new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
   FOLDER.ok=true;FOLDER.info=`📁 DATOS_PARADAS · ${j.count} fichero(s) · comprobado ${hora}`+(j.errors&&j.errors.length?` · ${j.errors.length} con error`:'');
   if(!j.unchanged){FOLDER.sig=j.sig;FOLDER.files=j.files;if(j.errors&&j.errors.length)console.warn(j.errors);refresh()}else render()}
@@ -5167,6 +5195,9 @@ async function syncFolder(force){
 if(location.protocol!=='file:'){
  try{FOLDER.on=localStorage.getItem(FOLDER_KEY)!=='0'}catch(e){}
  let bt=$('folderToggle');bt.style.display='';
+ try{let v=localStorage.getItem(DIAS_KEY);if(v!==null&&['0','7','14','31'].includes(v))FOLDER.dias=+v}catch(e){}
+ $('diasL').style.display='';$('dias').value=String(FOLDER.dias);
+ $('dias').onchange=()=>{FOLDER.dias=+$('dias').value;try{localStorage.setItem(DIAS_KEY,String(FOLDER.dias))}catch(e){}FOLDER.sig=null;syncFolder(true)};
  const lab=()=>{bt.textContent=FOLDER.on?'Pausar carpeta':'Activar carpeta';bt.className=FOLDER.on?'':'gold'};lab();
  bt.onclick=()=>{FOLDER.on=!FOLDER.on;try{localStorage.setItem(FOLDER_KEY,FOLDER.on?'1':'0')}catch(e){}lab();
   if(FOLDER.on){FOLDER.sig=null;syncFolder(true)}else{FOLDER.info='📁 Carpeta pausada: no se leen ficheros nuevos.';FOLDER.ok=false;render()}};

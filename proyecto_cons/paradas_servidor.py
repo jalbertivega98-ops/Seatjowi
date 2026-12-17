@@ -17,7 +17,7 @@ VERSION RED: escucha en 0.0.0.0:8081, accesible desde otros PCs de la red de pla
   se guardan en ADMIN/objetivos.json con historial y la app los usa para OEE, Rendimiento y Diagnóstico.
 - Versión: lista VERSIONES (más abajo). La web la enseña en el menú lateral y al hacer clic abre el registro de cambios.
 """
-import gzip, io, json, socket, sys, threading, webbrowser, zipfile
+import gzip, hashlib, io, json, re, socket, sys, threading, webbrowser, zipfile
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
@@ -72,8 +72,19 @@ def read_source(p,st):
                     files.append({'name':Path(n).name,'src':rel,'text':decode(z.read(n))})
     else:
         files=[{'name':p.name,'src':rel,'text':decode(p.read_bytes())}]
+    for f in files:          # clave única del fichero (cambia si se modifica) y días que cubre, para cargar solo lo necesario
+        f['k']=hashlib.sha1(f'{rel}|{f["name"]}|{key[0]}|{key[1]}'.encode()).hexdigest()[:16]
+        f['d0'],f['d1']=date_range(f['text'])
     _cache[str(p)]=(key,files)
     return files
+
+_FECHA=re.compile(r'(\d{1,2})/(\d{1,2})/(\d{4})')
+def date_range(text):
+    """Primer y último día (AAAA-MM-DD) que aparecen en el CSV de LEGATO (fechas dd/mm/aaaa)."""
+    ds=set()
+    for m in _FECHA.finditer(text): ds.add((m.group(3),m.group(2),m.group(1)))
+    ds=sorted(f'{y}-{int(mo):02d}-{int(d):02d}' for y,mo,d in ds if 1<=int(mo)<=12 and 1<=int(d)<=31)
+    return (ds[0],ds[-1]) if ds else ('','')
 
 def collect(known_sig=None):
     with _lock:
@@ -96,6 +107,26 @@ def collect(known_sig=None):
 # Respuesta de /api/files preparada UNA vez por cada estado de la carpeta y comprimida (gzip): con varios usuarios
 # no se repite el trabajo y por la red viajan ~16 veces menos datos (76 MB -> 4,7 MB con 6 exports de LEGATO).
 _files_resp={'sig':None,'gz':None}
+_file_gz={}               # clave de fichero -> JSON comprimido de ese fichero (para /api/file)
+
+def manifest(known_sig=None):
+    """Lista de ficheros SIN su contenido (nombre, clave, días que cubre). La web pide luego solo los que le faltan."""
+    body=collect(known_sig)
+    if body.get('unchanged') or not body.get('ok'): return body
+    fs=body.pop('files'); keep={f['k'] for f in fs}
+    with _files_lock:
+        for k in [k for k in _file_gz if k not in keep]: del _file_gz[k]
+    body['files']=[{'name':f['name'],'src':f['src'],'k':f['k'],'d0':f['d0'],'d1':f['d1'],'size':len(f['text'])} for f in fs]
+    return body
+
+def file_gz(k):
+    with _files_lock:
+        if k in _file_gz: return _file_gz[k]
+    f=next((f for f in collect()['files'] if f['k']==k),None)
+    if not f: return None
+    gz=gzip.compress(json.dumps({'name':f['name'],'src':f['src'],'k':f['k'],'text':f['text']},ensure_ascii=False,separators=(',',':')).encode('utf-8'),5)
+    with _files_lock: _file_gz[k]=gz
+    return gz
 _files_lock=threading.Lock()
 def files_gz(known_sig=None):
     """Devuelve (cuerpo_pequeño, None) si no hay cambios o hay error, o (None, bytes_gzip) con todos los ficheros."""
@@ -194,6 +225,11 @@ APP_NOMBRE='ZLT Report'; APP_SUB='Aluminio 5NP'
 # ---------------------------- versión y registro de cambios ----------------------------
 # Al hacer un cambio: añade una entrada ARRIBA del todo con el número siguiente. La web muestra la primera.
 VERSIONES=[
+ ('28','17/12/2026','Solo se descarga lo nuevo',[
+   'La web descarga solo los ficheros que le faltan: cuando entra un CSV nuevo en DATOS_PARADAS ya no se vuelve a bajar todo.',
+   'Cada fichero se procesa una sola vez; al llegar uno nuevo solo se procesa ese.',
+   'El navegador guarda los ficheros ya descargados: al volver a abrir la web no se descargan otra vez si no han cambiado.',
+   'Nuevo selector «Datos»: por defecto se cargan los últimos 14 días con datos; «Todo» carga el histórico completo de la carpeta.']),
  ('27','17/12/2026','Web más rápida con varios usuarios',[
    'Los datos de LEGATO viajan comprimidos: al abrir la web se descargan unas 16 veces menos datos (76 MB → 4,7 MB con 6 exports).',
    'El servidor prepara esos datos una sola vez y los comparte entre todos los usuarios conectados.',
@@ -804,7 +840,17 @@ class Handler(BaseHTTPRequestHandler):
         if p=='/api/yo': return self.js({'ok':True,'usuario':u['usuario'],'nombre':u['nombre'],'rol':u['rol']})
         if p=='/cuenta': return self.send(cuenta_page(u,obligatorio=u.get('cambiar_clave')),'text/html; charset=utf-8')
         if p=='/api/objetivos': return self.js({'ok':True,'obj':objetivos()})
-        if p=='/api/files':
+        if p=='/api/manifest':                          # qué ficheros hay (sin contenido)
+            sig=parse_qs(url.query).get('sig',[None])[0]
+            try: body=manifest(sig)
+            except Exception as e: body={'ok':False,'error':str(e)}
+            return self.js(body)
+        if p=='/api/file':                              # un fichero; la clave cambia si el fichero cambia -> el navegador lo guarda
+            k=parse_qs(url.query).get('k',[''])[0]
+            gz=file_gz(k) if re.fullmatch(r'[0-9a-f]{16}',k) else None
+            if gz is None: return self.js({'ok':False,'error':'Fichero no encontrado (la carpeta ha cambiado): recarga'},404)
+            return self.send(b'','application/json; charset=utf-8',cache='private, max-age=31536000, immutable',gz=gz)
+        if p=='/api/files':                             # todos los ficheros (versiones anteriores de la web)
             sig=parse_qs(url.query).get('sig',[None])[0]
             try: body,gz=files_gz(sig)
             except Exception as e: body,gz={'ok':False,'error':str(e)},None
