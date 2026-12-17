@@ -407,6 +407,7 @@ const esDay=k=>{let [y,m,d]=k.split('-');return d+'/'+m+'/'+y};
 const shiftOf=t=>{let h=new Date(t).getHours();return h>=6&&h<14?'TM':h>=14&&h<22?'TT':'TN'};
 function floorShift(t){let d=new Date(t),h=d.getHours(),b=h>=22?22:h>=14?14:h>=6?6:-2;d.setHours(0,0,0,0);return d.getTime()+b*H}
 function ceilShift(t){let f=floorShift(t);return f===t?t:f+8*H}
+const addDays=(k,n)=>{let [y,m,d]=k.split('-').map(Number);let t=new Date(y,m-1,d+n);return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0')};
 function parseTs(s){let m=s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4}),?\s+(\d{1,2}):(\d{2}):?(\d{2})?/);return m?new Date(+m[3],m[2]-1,+m[1],+m[4],+m[5],+(m[6]||0)).getTime():null}
 
 function splitCsv(text){
@@ -421,7 +422,7 @@ function splitCsv(text){
 
 // ---------- estado ----------
 let FILES=[];   // {name,text} arrastrados a mano (se guardan en el navegador)
-const FOLDER={on:true,sig:null,files:[],info:'',ok:false,cache:new Map(),dias:14};   // ficheros de DATOS_PARADAS (vía INICIAR_PARADAS.bat)
+const FOLDER={on:true,sig:null,files:[],info:'',ok:false,cache:new Map(),dias:14,man:null,extra:new Set(),cargados:new Set()};   // ficheros de DATOS_PARADAS (vía INICIAR_PARADAS.bat)
 const allFiles=()=>{let names=new Set(FOLDER.files.map(f=>f.name));return [...FOLDER.files,...FILES.filter(f=>!names.has(f.name))]};
 let DATA=null;  // {machines:Map(id->{sig:Map(kind->events)})}
 const warns=[];
@@ -580,7 +581,10 @@ function alarmRank(ms,a,b){
 const MACHS=()=>[...DATA.machines.keys()].sort((a,b)=>{let i=ORDER.indexOf(a),j=ORDER.indexOf(b);return (i<0?99:i)-(j<0?99:j)||a.localeCompare(b)});
 function fillSelectors(){
  let days=new Set();for(let m of DATA.machines.values())for(let t=m.t0;t<m.t1;t+=8*H)days.add(dayKey(t));
- days=[...days].sort();let d=$('day'),old=d.value;d.innerHTML=days.map(k=>`<option value="${k}">${DIAS[new Date(dayStart(k)).getDay()].slice(0,3)} ${esDay(k)}</option>`).join('');
+ FOLDER.cargados=new Set(days);
+ // días que hay en DATOS_PARADAS pero no están cargados: salen en la lista y al elegirlos se descargan solos
+ if(FOLDER.man)for(let f of FOLDER.man)if(f.d0&&!/alarm/i.test(f.name))for(let k=f.d0;k<=f.d1;k=addDays(k,1))days.add(k);
+ days=[...days].sort();let d=$('day'),old=d.value;d.innerHTML=days.map(k=>`<option value="${k}">${DIAS[new Date(dayStart(k)).getDay()].slice(0,3)} ${esDay(k)}${FOLDER.cargados.has(k)?'':' ⤓'}</option>`).join('');
  if(days.includes(old))d.value=old;else d.value=days[days.length-1]||'';
  let ms=MACHS(),s=$('mach'),om=s.value==='MULTI'||!s.value?MULTI_PREV:s.value;
  let grp='';if(ms.length>1){grp='<option value="ALL">Todas</option>';
@@ -708,6 +712,7 @@ function render(){
  let AF=allFiles();$('files').innerHTML=(FOLDER.info?`<span class="fold ${FOLDER.ok?'':'bad'}">${FOLDER.info}</span>`:'')+(AF.length>4?`<span title="${AF.map(f=>f.name).join('\n')}">${AF.length} ficheros cargados${FOLDER.files.length&&FILES.length?` (${FOLDER.files.length} de la carpeta)`:''}</span>`:AF.map(f=>`<span>${f.name}</span>`).join(''));
  if(!DATA||!DATA.machines.size)return;
  let day=$('day').value,sh=$('shift').value,sel=$('mach').value,[a,b]=range(day,sh);OBJ_DAY=day;
+ if(FOLDER.man&&day&&!FOLDER.cargados.has(day)&&!FOLDER.extra.has(day)){FOLDER.extra.add(day);FOLDER.info=`📁 Descargando el ${esDay(day)} de DATOS_PARADAS…`;$('files').innerHTML=`<span class="fold">${FOLDER.info}</span>`;syncFolder(true)}
  let ms=sel==='ALL'?MACHS():sel.startsWith('L:')?MACHS().filter(m=>m.startsWith(sel.slice(2))):sel.startsWith('P:')?MACHS().filter(m=>(PORTICOS.find(p=>p.id===sel.slice(2))||{m:[]}).m.includes(m)):sel.startsWith('S:')?MACHS().filter(m=>selIds(sel).includes(m)):[sel];
  let sts=ms.map(id=>[id,stats(DATA.machines.get(id),a,b)]).filter(x=>x[1]);
  if(!sts.length){let cv=covText(day,sh),ok=shiftCov(day).filter(c=>c.has).map(c=>c.k);$('out').innerHTML=periodTitle(day,sh,sel,ms)+`<div class="card"><div class="tlbar">${periodBar(day,sh)}</div><div class="mapcov ${cv.cls}">${cv.t}${ok.length?` Turnos con datos: <b>${ok.join(', ')}</b>.`:''}</div></div>`;$('out').querySelectorAll('.mapsh').forEach(b=>b.onclick=()=>setShift(b.dataset.s));return}
@@ -5162,7 +5167,6 @@ document.addEventListener('mousemove',e=>{let t=e.target.closest('[data-tip]');i
 // ---------- sincronización con la carpeta DATOS_PARADAS (solo al abrir con INICIAR_PARADAS.bat) ----------
 const FOLDER_KEY='magParadasFolder';
 const DIAS_KEY='zltDiasCargados';
-const addDays=(k,n)=>{let [y,m,d]=k.split('-').map(Number);let t=new Date(y,m-1,d+n);return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0')};
 async function syncFolder(force){
  if(location.protocol==='file:'||!FOLDER.on)return;
  try{let r=await fetch('/api/manifest'+(FOLDER.sig&&!force?'?sig='+encodeURIComponent(FOLDER.sig):''),{cache:'no-store'});
@@ -5172,7 +5176,9 @@ async function syncFolder(force){
   if(j.unchanged){FOLDER.ok=true;FOLDER.info=FOLDER.info.replace(/comprobado \d\d:\d\d/,'comprobado '+hora);render();return}
   // solo los ficheros de los últimos N días (contando desde el día más reciente con datos); 0 = todos
   let last=j.files.reduce((m,f)=>f.d1>m?f.d1:m,''),desde=FOLDER.dias&&last?addDays(last,-FOLDER.dias):'';
-  let want=j.files.filter(f=>!desde||!f.d1||f.d1>=desde);
+  FOLDER.man=j.files;
+  // + los ficheros de los días antiguos que se han pedido en «Día operativo» (el TN acaba a las 06:00 del día siguiente)
+  let want=j.files.filter(f=>!desde||!f.d1||f.d1>=desde||[...FOLDER.extra].some(k=>f.d0<=addDays(k,1)&&f.d1>=k));
   let falta=want.filter(f=>!FOLDER.cache.has(f.k)),hechos=0;
   if(falta.length){FOLDER.info=`📁 Descargando ${falta.length} fichero(s) de DATOS_PARADAS…`;render()}
   // se descargan de 3 en 3; cada fichero se guarda en el navegador (no se vuelve a descargar mientras no cambie)
@@ -5182,7 +5188,7 @@ async function syncFolder(force){
   let nuevos=want.map(f=>FOLDER.cache.get(f.k)),cambio=nuevos.length!==FOLDER.files.length||nuevos.some((f,i)=>f!==FOLDER.files[i]);
   FOLDER.sig=j.sig;FOLDER.files=nuevos;FOLDER.ok=true;
   let fuera=j.files.length-want.length;
-  FOLDER.info=`📁 DATOS_PARADAS · ${want.length} fichero(s)`+(fuera?` (desde ${esDay(desde)}; ${fuera} más antiguo(s) sin cargar: elige «Datos: Todo» para verlos)`:'')+` · comprobado ${hora}`+(j.errors&&j.errors.length?` · ${j.errors.length} con error`:'');
+  FOLDER.info=`📁 DATOS_PARADAS · ${want.length} fichero(s)`+(fuera?` · ${fuera} más antiguo(s) sin cargar: elige el día y se descarga (⤓), o «Datos: Todo»`:'')+` · comprobado ${hora}`+(j.errors&&j.errors.length?` · ${j.errors.length} con error`:'');
   if(j.errors&&j.errors.length)console.warn(j.errors);
   if(cambio)refresh();else render()}
  catch(e){FOLDER.ok=false;FOLDER.sig=null;FOLDER.info='📁 No se pudo leer la carpeta ('+e.message+'). Se mantienen los datos actuales.';render()}}

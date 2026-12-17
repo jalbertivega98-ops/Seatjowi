@@ -229,7 +229,8 @@ VERSIONES=[
    'La web descarga solo los ficheros que le faltan: cuando entra un CSV nuevo en DATOS_PARADAS ya no se vuelve a bajar todo.',
    'Cada fichero se procesa una sola vez; al llegar uno nuevo solo se procesa ese.',
    'El navegador guarda los ficheros ya descargados: al volver a abrir la web no se descargan otra vez si no han cambiado.',
-   'Nuevo selector «Datos»: por defecto se cargan los últimos 14 días con datos; «Todo» carga el histórico completo de la carpeta.']),
+   'Nuevo selector «Datos»: por defecto se cargan los últimos 14 días con datos; «Todo» carga el histórico completo de la carpeta.',
+   'Los días antiguos siguen en «Día operativo» (marcados con ⤓): al elegir uno se descargan solo los ficheros de ese día.']),
  ('27','17/12/2026','Web más rápida con varios usuarios',[
    'Los datos de LEGATO viajan comprimidos: al abrir la web se descargan unas 16 veces menos datos (76 MB → 4,7 MB con 6 exports).',
    'El servidor prepara esos datos una sola vez y los comparte entre todos los usuarios conectados.',
