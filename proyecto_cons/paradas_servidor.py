@@ -17,7 +17,7 @@ VERSION RED: escucha en 0.0.0.0:8081, accesible desde otros PCs de la red de pla
   se guardan en ADMIN/objetivos.json con historial y la app los usa para OEE, Rendimiento y Diagnóstico.
 - Versión: lista VERSIONES (más abajo). La web la enseña en el menú lateral y al hacer clic abre el registro de cambios.
 """
-import io, json, socket, sys, threading, webbrowser, zipfile
+import csv, gzip, hashlib, io, json, re, socket, sys, threading, webbrowser, zipfile
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
@@ -72,8 +72,19 @@ def read_source(p,st):
                     files.append({'name':Path(n).name,'src':rel,'text':decode(z.read(n))})
     else:
         files=[{'name':p.name,'src':rel,'text':decode(p.read_bytes())}]
+    for f in files:          # clave única del fichero (cambia si se modifica) y días que cubre, para cargar solo lo necesario
+        f['k']=hashlib.sha1(f'{rel}|{f["name"]}|{key[0]}|{key[1]}'.encode()).hexdigest()[:16]
+        f['d0'],f['d1']=date_range(f['text'])
     _cache[str(p)]=(key,files)
     return files
+
+_FECHA=re.compile(r'(\d{1,2})/(\d{1,2})/(\d{4})')
+def date_range(text):
+    """Primer y último día (AAAA-MM-DD) que aparecen en el CSV de LEGATO (fechas dd/mm/aaaa)."""
+    ds=set()
+    for m in _FECHA.finditer(text): ds.add((m.group(3),m.group(2),m.group(1)))
+    ds=sorted(f'{y}-{int(mo):02d}-{int(d):02d}' for y,mo,d in ds if 1<=int(mo)<=12 and 1<=int(d)<=31)
+    return (ds[0],ds[-1]) if ds else ('','')
 
 def collect(known_sig=None):
     with _lock:
@@ -92,6 +103,84 @@ def collect(known_sig=None):
     byname={}
     for f in files: byname[f['name']]=f
     return {'ok':True,'sig':sig,'folder':str(FOLDER),'count':len(byname),'files':list(byname.values()),'errors':errors}
+
+# Respuesta de /api/files preparada UNA vez por cada estado de la carpeta y comprimida (gzip): con varios usuarios
+# no se repite el trabajo y por la red viajan ~16 veces menos datos (76 MB -> 4,7 MB con 6 exports de LEGATO).
+_files_resp={'sig':None,'gz':None}
+_file_gz={}               # clave de fichero -> JSON comprimido de ese fichero (para /api/file)
+
+def manifest(known_sig=None):
+    """Lista de ficheros SIN su contenido (nombre, clave, días que cubre). La web pide luego solo los que le faltan."""
+    body=collect(known_sig)
+    if body.get('unchanged') or not body.get('ok'): return body
+    fs=body.pop('files'); keep={f['k'] for f in fs}
+    with _files_lock:
+        for k in [k for k in _file_gz if k not in keep]: del _file_gz[k]
+    body['files']=[{'name':f['name'],'src':f['src'],'k':f['k'],'d0':f['d0'],'d1':f['d1'],'size':len(f['text'])} for f in fs]
+    return body
+
+# ---- Histórico de Valores ya "troceado" por el servidor (una vez por fichero) ----
+# El CSV de LEGATO es una tabla casi vacía (pares de columnas fecha/valor por señal). Aquí se separa por columnas,
+# se quitan las celdas vacías y las fechas se pasan a número. La web hace con esto exactamente los mismos cálculos
+# que con el CSV, pero recibe ~4 veces menos datos y no tiene que leer el texto celda a celda.
+_TS=re.compile(r'(\d{1,2})/(\d{1,2})/(\d{4}),?\s+(\d{1,2}):(\d{2}):?(\d{2})?')
+_TSCOL=re.compile(r'^(.*) \((\d+)\) timestamp$')
+_DIM=[31,29,31,30,31,30,31,31,30,31,30,31]
+def _dias(y,m,d):            # días desde 1970-01-01 (calendario, sin zona horaria)
+    y-=m<=2; era=y//400; yoe=y-era*400; doy=(153*(m+(-3 if m>2 else 9))+2)//5+d-1
+    return era*146097+yoe*365+yoe//4-yoe//100+doy-719468
+def trocear(text):
+    """Devuelve {'head':[...],'cols':{i:[fechas,valores]}} o None si no es un Histórico de Valores.
+    fechas = segundos 'de reloj' (hora local tal cual viene en el CSV); si una fecha es rara se deja el texto."""
+    t=text.lstrip('\ufeff')
+    l0=next((l for l in t.split('\n',2) if not l.lower().startswith('sep=')),'')
+    rows=list(csv.reader(io.StringIO(t,newline=''),delimiter='\t' if '\t' in l0 and ';' not in l0 else ';',quotechar='"',doublequote=True))
+    if rows and rows[0] and rows[0][0].lower().startswith('sep='): rows.pop(0)
+    head=rows.pop(0) if rows else []
+    idx=[i for i,h in enumerate(head) if _TSCOL.match(h.strip()) and 'ewab' not in h.lower()]
+    if not idx or any(h.strip().lower() in ('hora inicio','texto') for h in head): return None
+    cols={};memo={}
+    for i in idx:
+        ts=[];vs=[]
+        for r in rows:
+            c=r[i] if i<len(r) else ''
+            if not c: continue
+            v=memo.get(c)
+            if v is None:
+                m=_TS.search(c)
+                if not m: v=False
+                else:
+                    d,mo,y,hh,mi,ss=int(m[1]),int(m[2]),int(m[3]),int(m[4]),int(m[5]),int(m[6] or 0)
+                    v=((_dias(y,mo,d)*24+hh)*60+mi)*60+ss if 1<=mo<=12 and 1<=d<=_DIM[mo-1] and hh<24 and mi<60 and ss<60 else c
+                memo[c]=v
+            if v is False: continue
+            ts.append(v); vs.append((r[i+1] if i+1<len(r) else '').strip())
+        cols[i]=[ts,vs]
+    return {'head':head,'cols':cols}
+
+def file_gz(k):
+    with _files_lock:
+        if k in _file_gz: return _file_gz[k]
+    f=next((f for f in collect()['files'] if f['k']==k),None)
+    if not f: return None
+    try: pre=trocear(f['text'])
+    except Exception: pre=None          # si algo no cuadra, la web lee el CSV como siempre
+    obj={'name':f['name'],'src':f['src'],'k':f['k']}
+    if pre: obj['pre']=pre
+    else: obj['text']=f['text']
+    gz=gzip.compress(json.dumps(obj,ensure_ascii=False,separators=(',',':')).encode('utf-8'),5)
+    with _files_lock: _file_gz[k]=gz
+    return gz
+_files_lock=threading.Lock()
+def files_gz(known_sig=None):
+    """Devuelve (cuerpo_pequeño, None) si no hay cambios o hay error, o (None, bytes_gzip) con todos los ficheros."""
+    with _files_lock:                     # si llegan 3 a la vez, el primero prepara y los otros reutilizan
+        body=collect(known_sig)
+        if body.get('unchanged') or not body.get('ok'): return body,None
+        if _files_resp['sig']!=body['sig']:
+            raw=json.dumps(body,ensure_ascii=False,separators=(',',':')).encode('utf-8')
+            _files_resp['gz']=gzip.compress(raw,5); _files_resp['sig']=body['sig']; del raw
+        return None,_files_resp['gz']
 
 
 # ======================= USUARIOS, SESIONES Y REGISTRO =======================
@@ -180,6 +269,24 @@ APP_NOMBRE='ZLT Report'; APP_SUB='Aluminio 5NP'
 # ---------------------------- versión y registro de cambios ----------------------------
 # Al hacer un cambio: añade una entrada ARRIBA del todo con el número siguiente. La web muestra la primera.
 VERSIONES=[
+ ('29','17/12/2026','Los CSV se procesan en el servidor',[
+   'El servidor trocea una sola vez cada Histórico de Valores (separa las señales, quita las celdas vacías y pasa las fechas a número).',
+   'Cada PC recibe unas 4 veces menos datos y ya no lee el CSV celda a celda: la web tarda mucho menos en tener los datos listos.',
+   'Los cálculos (paradas, OEE, piezas, diagnóstico) son los mismos.']),
+ ('28','17/12/2026','Solo se descarga lo nuevo',[
+   'La web descarga solo los ficheros que le faltan: cuando entra un CSV nuevo en DATOS_PARADAS ya no se vuelve a bajar todo.',
+   'Cada fichero se procesa una sola vez; al llegar uno nuevo solo se procesa ese.',
+   'El navegador guarda los ficheros ya descargados: al volver a abrir la web no se descargan otra vez si no han cambiado.',
+   'Nuevo selector «Datos»: por defecto se cargan los últimos 14 días con datos; «Todo» carga el histórico completo de la carpeta.',
+   'Los días antiguos siguen en «Día operativo» (marcados con ⤓): al elegir uno se descargan solo los ficheros de ese día.']),
+ ('27','17/12/2026','Web más rápida con varios usuarios',[
+   'Los datos de LEGATO viajan comprimidos: al abrir la web se descargan unas 16 veces menos datos (76 MB → 4,7 MB con 6 exports).',
+   'El servidor prepara esos datos una sola vez y los comparte entre todos los usuarios conectados.',
+   'El navegador guarda la página y los mapas 3D: a partir de la segunda visita solo comprueba si han cambiado.']),
+ ('26','11/12/2026','MAG 1056: estados en inglés',[
+   'Los estados de la MAG 1056 (Flt, ProtAreaOpn, ModMan, CycStp, Starved, EStop, Blocked) se vuelven a leer en los exports nuevos de LEGATO, que ponen delante el nombre de la máquina ("GGH_MAG1056: Flt").',
+   'Antes se descartaban: la 1056 salía trabajando aunque estuviera parada, o se quedaba pintado hasta el final el último estado de un export antiguo.',
+   'Una señal que deja de venir en los exports nuevos (p. ej. EStop de la 1056) ya no se alarga hasta hoy: se corta donde acaba el último fichero que la traía.']),
  ('25','10/12/2026','Número de versión y registro de cambios',[
    'Número de versión visible en el menú lateral, en la pantalla de acceso y en el pie de la app.',
    'Al hacer clic en el número se abre este registro con lo que se ha hecho en cada versión.',
@@ -686,11 +793,30 @@ class Handler(BaseHTTPRequestHandler):
     sys_version=''
     def ip(self): return self.client_address[0]
     def local(self): return self.ip() in ('127.0.0.1','::1')
-    def send(self,payload,mime,code=200,headers=()):
-        self.send_response(code);self.send_header('Content-Type',mime);self.send_header('Cache-Control','no-store')
+    def gzip_ok(self): return 'gzip' in (self.headers.get('Accept-Encoding') or '').lower()
+    def send(self,payload,mime,code=200,headers=(),cache='no-store',gz=None):
+        """Envía la respuesta. Textos grandes van comprimidos (gzip) si el navegador lo acepta (todos lo hacen).
+        gz: el payload ya comprimido (se usa tal cual)."""
+        enc=None
+        if gz is not None:
+            if self.gzip_ok(): payload,enc=gz,'gzip'
+            else: payload=gzip.decompress(gz)
+        elif len(payload)>2048 and self.gzip_ok() and mime.split(';')[0] in ('text/html','application/json','text/csv','text/plain'):
+            payload,enc=gzip.compress(payload,5),'gzip'
+        self.send_response(code);self.send_header('Content-Type',mime);self.send_header('Cache-Control',cache)
         self.send_header('X-Frame-Options','SAMEORIGIN');self.send_header('X-Content-Type-Options','nosniff')
+        if enc: self.send_header('Content-Encoding',enc)
+        if enc or gz is not None or mime.startswith(('text/','application/json')): self.send_header('Vary','Accept-Encoding')
         for k,v in headers: self.send_header(k,v)
         self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload)
+    def send_etag(self,payload,mime):
+        """Páginas grandes (app, 3D, logo): el navegador las guarda y solo pregunta si han cambiado.
+        Si no han cambiado responde 304 (sin contenido) y el navegador usa su copia."""
+        etag='"'+hashlib.sha1(payload).hexdigest()[:20]+'"'
+        if etag in (self.headers.get('If-None-Match') or ''):
+            self.send_response(304);self.send_header('ETag',etag);self.send_header('Cache-Control','private, no-cache')
+            self.send_header('Vary','Accept-Encoding');self.end_headers();return
+        self.send(payload,mime,cache='private, no-cache',headers=[('ETag',etag)])
     def js(self,obj,code=200): self.send(json.dumps(obj,ensure_ascii=False,separators=(',',':')).encode('utf-8'),'application/json; charset=utf-8',code)
     def go(self,loc,headers=()):
         self.send_response(303);self.send_header('Location',loc);self.send_header('Content-Length','0')
@@ -732,12 +858,12 @@ class Handler(BaseHTTPRequestHandler):
     # ----------------------------- GET -----------------------------
     def do_GET(self):
         url=urlsplit(self.path); p=url.path
-        if p=='/logo.png': return self.send(LOGO_PNG,'image/png')
+        if p=='/logo.png': return self.send_etag(LOGO_PNG,'image/png')
         if p.startswith('/fondo/'):
             f=next((f for k,f,t in FONDOS if k==p[7:]),None)
             if not f or not (ROOT/f).exists(): return self.send_error(404)
             raw=(ROOT/f).read_text(encoding='utf-8'); i=raw.find('</head>')
-            return self.send((raw[:i]+FONDO_CSS+raw[i:] if i>=0 else FONDO_CSS+raw).encode('utf-8'),'text/html; charset=utf-8')
+            return self.send_etag((raw[:i]+FONDO_CSS+raw[i:] if i>=0 else FONDO_CSS+raw).encode('utf-8'),'text/html; charset=utf-8')
         if not USERS:                                   # primer arranque: crear administrador
             if p=='/primer-arranque' and self.local(): return self.send(setup_page(),'text/html; charset=utf-8')
             if self.local(): return self.go('/primer-arranque')
@@ -763,10 +889,21 @@ class Handler(BaseHTTPRequestHandler):
         if p=='/api/yo': return self.js({'ok':True,'usuario':u['usuario'],'nombre':u['nombre'],'rol':u['rol']})
         if p=='/cuenta': return self.send(cuenta_page(u,obligatorio=u.get('cambiar_clave')),'text/html; charset=utf-8')
         if p=='/api/objetivos': return self.js({'ok':True,'obj':objetivos()})
-        if p=='/api/files':
+        if p=='/api/manifest':                          # qué ficheros hay (sin contenido)
             sig=parse_qs(url.query).get('sig',[None])[0]
-            try: body=collect(sig)
+            try: body=manifest(sig)
             except Exception as e: body={'ok':False,'error':str(e)}
+            return self.js(body)
+        if p=='/api/file':                              # un fichero; la clave cambia si el fichero cambia -> el navegador lo guarda
+            k=parse_qs(url.query).get('k',[''])[0]
+            gz=file_gz(k) if re.fullmatch(r'[0-9a-f]{16}',k) else None
+            if gz is None: return self.js({'ok':False,'error':'Fichero no encontrado (la carpeta ha cambiado): recarga'},404)
+            return self.send(b'','application/json; charset=utf-8',cache='private, max-age=31536000, immutable',gz=gz)
+        if p=='/api/files':                             # todos los ficheros (versiones anteriores de la web)
+            sig=parse_qs(url.query).get('sig',[None])[0]
+            try: body,gz=files_gz(sig)
+            except Exception as e: body,gz={'ok':False,'error':str(e)},None
+            if gz is not None: return self.send(b'','application/json; charset=utf-8',gz=gz)
             return self.js(body)
         if p=='/vista':                                 # administrador: ver la web como un usuario (cliente) y volver
             if u['rol']!='admin': return self.go('/')
@@ -775,9 +912,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.go('/#res',[('Set-Cookie',f'{VISTA_C}={"cliente" if cli else "x"}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESION_MAX if cli else 0}')])
         if p in ('/','/index.html'):
             if u['rol']=='admin' and self.vista_cliente(): u=dict(u,rol='cliente',como=True)
-            return self.send(app_html(u).encode('utf-8'),'text/html; charset=utf-8')
+            return self.send_etag(app_html(u).encode('utf-8'),'text/html; charset=utf-8')
         if p.startswith('/3d/') and p[4:] in H3D and (ROOT/H3D[p[4:]][0]).exists():
-            return self.send((ROOT/H3D[p[4:]][0]).read_bytes(),'text/html; charset=utf-8')
+            return self.send_etag((ROOT/H3D[p[4:]][0]).read_bytes(),'text/html; charset=utf-8')
         if p.startswith('/admin') or p.startswith('/api/admin/'):
             if u['rol']!='admin':
                 return self.js({'ok':False,'error':'Solo administradores'},403) if p.startswith('/api/') else self.send(page('Sin permiso',shell(u,'','Administración','Sin permiso','<div class="card">Esta página es solo para administradores.</div>')),'text/html; charset=utf-8',403)

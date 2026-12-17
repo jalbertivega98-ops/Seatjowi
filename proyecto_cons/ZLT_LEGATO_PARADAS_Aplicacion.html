@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head>
-<meta charset="utf-8"><meta name="zlt-version" content="25">
+<meta charset="utf-8"><meta name="zlt-version" content="29">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MAG Paradas · Control</title>
 <style>
@@ -271,6 +271,7 @@ body.pt-dock .pt-ctl{display:flex;flex-wrap:wrap;align-items:end;gap:8px;flex-ba
   <label>Turno<select id="shift"><option value="ALL">Día completo</option><option value="TM">TM 06-14</option><option value="TT">TT 14-22</option><option value="TN">TN 22-06</option></select></label>
   <div class="shnav"><button id="shPrev" title="Turno anterior (tecla ←)" aria-label="Turno anterior">◀</button><button id="shNext" title="Turno siguiente (tecla →)" aria-label="Turno siguiente">▶</button><button id="shNow" class="now" title="Ir al turno en curso">AHORA</button></div>
   <label>Máquina<select id="mach"></select></label>
+  <label id="diasL" style="display:none" title="Cuántos días de la carpeta DATOS_PARADAS se cargan. Menos días = la web carga antes.">Datos<select id="dias"><option value="7">Últimos 7 días</option><option value="14">Últimos 14 días</option><option value="31">Último mes</option><option value="0">Todo</option></select></label>
   <button id="folderToggle" style="display:none">Pausar carpeta</button>
   <button id="clear" title="Vacía la web. No borra los CSV del disco.">Borrar datos</button>
   <button id="report" class="gold" title="Informe de la selección actual para imprimir o guardar como PDF">📄 Generar informe</button>
@@ -406,6 +407,7 @@ const esDay=k=>{let [y,m,d]=k.split('-');return d+'/'+m+'/'+y};
 const shiftOf=t=>{let h=new Date(t).getHours();return h>=6&&h<14?'TM':h>=14&&h<22?'TT':'TN'};
 function floorShift(t){let d=new Date(t),h=d.getHours(),b=h>=22?22:h>=14?14:h>=6?6:-2;d.setHours(0,0,0,0);return d.getTime()+b*H}
 function ceilShift(t){let f=floorShift(t);return f===t?t:f+8*H}
+const addDays=(k,n)=>{let [y,m,d]=k.split('-').map(Number);let t=new Date(y,m-1,d+n);return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0')};
 function parseTs(s){let m=s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4}),?\s+(\d{1,2}):(\d{2}):?(\d{2})?/);return m?new Date(+m[3],m[2]-1,+m[1],+m[4],+m[5],+(m[6]||0)).getTime():null}
 
 function splitCsv(text){
@@ -420,7 +422,7 @@ function splitCsv(text){
 
 // ---------- estado ----------
 let FILES=[];   // {name,text} arrastrados a mano (se guardan en el navegador)
-const FOLDER={on:true,sig:null,files:[],info:'',ok:false};   // ficheros de DATOS_PARADAS (vía INICIAR_PARADAS.bat)
+const FOLDER={on:true,sig:null,files:[],info:'',ok:false,cache:new Map(),dias:14,man:null,extra:new Set(),cargados:new Set()};   // ficheros de DATOS_PARADAS (vía INICIAR_PARADAS.bat)
 const allFiles=()=>{let names=new Set(FOLDER.files.map(f=>f.name));return [...FOLDER.files,...FILES.filter(f=>!names.has(f.name))]};
 let DATA=null;  // {machines:Map(id->{sig:Map(kind->events)})}
 const warns=[];
@@ -440,10 +442,18 @@ function parseAlarms(f,rows,head){
   out.push({alarm:true,mach:ln[0].toUpperCase()+(ex||(/p[oó]rtico/i.test(nodo)?'-P':'-')+dg[1]),a,b:b&&b>a?b:a+1000,text:alarmGroup(r[iT]||'(sin texto)')})}
  if(noMach)warns.push(`"${f.name}": ${noMach} alarmas sin máquina reconocible en "Nodo".`);
  return out}
+// fechas que manda el servidor ya troceadas (segundos "de reloj"): misma hora local que parseTs, calculada 1 vez por hora
+const HORAS=new Map();
+const relojMs=x=>{if(typeof x!=='number')return parseTs(x);let h=Math.floor(x/3600),b=HORAS.get(h);
+ if(b===undefined){let d=new Date(h*3600000);b=new Date(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),d.getUTCHours()).getTime();HORAS.set(h,b)}return b+(x-h*3600)*1000};
+const BOOLS=new Map();const boolOfC=v=>{let b=BOOLS.get(v);if(b===undefined){b=boolOf(v);BOOLS.set(v,b)}return b};
 function parseFile(f){
- let rows=splitCsv(f.text.replace(/^\uFEFF/,''));
- if(rows.length&&/^sep=/i.test(rows[0][0]))rows.shift();
- let head=(rows.shift()||[]).map(h=>fixMoji(h.trim()));let cols=[];
+ let rows=[],head;
+ if(f.pre)head=f.pre.head.map(h=>fixMoji(h.trim()));   // Histórico de Valores troceado por el servidor (v29)
+ else{rows=splitCsv(f.text.replace(/^\uFEFF/,''));
+  if(rows.length&&/^sep=/i.test(rows[0][0]))rows.shift();
+  head=(rows.shift()||[]).map(h=>fixMoji(h.trim()))}
+ let cols=[];
  if(head.some(h=>norm(h)==='hora inicio')&&head.some(h=>norm(h)==='texto'))return parseAlarms(f,rows,head);
  for(let i=0;i<head.length;i++){let m=head[i].match(/^(.*) \((\d+)\) timestamp$/);if(m)cols.push({i,name:m[1],id:m[2]})}
  if(!cols.length){warns.push(`"${f.name}" no es un Histórico de Valores ni un Histórico de Alarmas de LEGATO.`);return []}
@@ -451,14 +461,21 @@ function parseFile(f){
  for(let c of cols){
   if(/EWAB/i.test(c.name))continue;   // transporte EWAB (ciclo, zonas, contadores de descarga): no se usa; la producción de la línea es la de la Elwema
   let nn=norm(c.name.replace(/^[^:]*\./,'')),kind=null,type=null;
-  for(let s of [...STOPS,...INFO])if(s.re.test(nn)){kind=s.k;type='bool';break}
+  // estados: sin el prefijo de máquina ("GGH_MAG1056: Flt" → "flt"); si no, los nombres en inglés (^flt$, ^modman$…) no se reconocían
+  let nb=norm(c.name.replace(/^[^:]*:\s*/,'').replace(/^[^:]*\./,''));
+  for(let s of [...STOPS,...INFO])if(s.re.test(nb)){kind=s.k;type='bool';break}
   if(!kind)for(let s of NUMS)if(s.re.test(nn)){kind=s.k;type='num';break}
   let ev=[];
-  for(let r of rows){let t=r[c.i]&&parseTs(r[c.i]);if(!t)continue;let v=(r[c.i+1]||'').trim();
-   if(type==='bool'){let b=boolOf(v);if(b!==null)ev.push([t,b])}else ev.push([t,num(v)])}
+  if(f.pre){let d=f.pre.cols[c.i]||[[],[]],ts=d[0],vs=d[1];
+   for(let j=0;j<ts.length;j++){let t=relojMs(ts[j]);if(!t)continue;let v=vs[j];
+    if(type==='bool'){let b=boolOfC(v);if(b!==null)ev.push([t,b])}else ev.push([t,num(v)])}}
+  else for(let r of rows){let t=r[c.i]&&parseTs(r[c.i]);if(!t)continue;let v=(r[c.i+1]||'').trim();
+   if(type==='bool'){let b=boolOfC(v);if(b!==null)ev.push([t,b])}else ev.push([t,num(v)])}
   ev.sort((a,b)=>a[0]-b[0]);
   sigs.push({name:c.name,id:c.id,kind,type,mach:machineOf(c.name)||machOfId(c.id),ev});
  }
+ // fin de los datos de este fichero: una señal que deja de venir en exports posteriores no se alarga más allá de aquí
+ let fEnd=Math.max(...sigs.map(s=>s.ev.length?s.ev[s.ev.length-1][0]:-Infinity));sigs.forEach(s=>s.fEnd=fEnd);
  let ms=[...new Set(sigs.map(s=>s.mach).filter(Boolean))];
  if(ms.length===1)sigs.forEach(s=>s.mach=ms[0]);
  else if(ms.length>1){
@@ -467,15 +484,18 @@ function parseFile(f){
  else warns.push(`"${f.name}": no encuentro el nombre de la máquina (p. ej. "MGH_MAG1053: OEE"). Añade al export una señal con el nombre de la máquina, como Producción Real u OEE.`);
  return sigs.filter(s=>s.mach&&s.kind)}
 
+// cada fichero se lee una sola vez: si llega uno nuevo, solo se procesa ese (los avisos del fichero se guardan con él)
+const PARSED=new WeakMap();
+function parseCached(f){let c=PARSED.get(f);if(c){warns.push(...c.w);return c.s}let n=warns.length,s=parseFile(f);PARSED.set(f,{s,w:warns.slice(n)});return s}
 function build(){
  warns.length=0;
  let M=new Map(),miss=[],spans=[];
- for(let f of allFiles())for(let s of parseFile(f)){
+ for(let f of allFiles())for(let s of parseCached(f)){
   if(s.alarm){let sp=spans.find(x=>x.f===f.name);if(!sp)spans.push(sp={f:f.name,a:s.a,b:s.a});sp.a=Math.min(sp.a,s.a);sp.b=Math.max(sp.b,s.a)}
-  if(!M.has(s.mach))M.set(s.mach,{id:s.mach,sig:new Map(),names:new Map(),alarms:[]});
+  if(!M.has(s.mach))M.set(s.mach,{id:s.mach,sig:new Map(),names:new Map(),alarms:[],sigEnd:new Map()});
   let m=M.get(s.mach),key=s.kind;
   if(s.alarm){m.alarms.push(s);continue}
-  let prev=m.sig.get(key)||[];prev.push(...s.ev);m.sig.set(key,prev);m.names.set(key,s.name)}
+  let prev=m.sig.get(key)||[];prev.push(...s.ev);m.sig.set(key,prev);m.names.set(key,s.name);m.sigEnd.set(key,Math.max(m.sigEnd.get(key)||-Infinity,s.fEnd))}
  for(let [id,m] of [...M]){
   let seen=new Set();m.alarms=m.alarms.filter(x=>{let k=x.a+'|'+x.b+'|'+x.text;if(seen.has(k))return false;seen.add(k);return true}).sort((x,y)=>x.a-y.a);
   if(!m.sig.size){warns.push(`${id}: hay alarmas pero falta el Histórico de Valores con los estados de esa máquina. Cárgalo para cruzarlas con las paradas.`);M.delete(id);continue}
@@ -487,7 +507,8 @@ function build(){
   for(let [k,ev] of m.sig){if(!META.has(k)||k==='TRAB')continue;// Un false inicial indica que ya estaba activa desde el inicio, salvo que venga repetido (false,false): eso no es un cambio real
    let out=[],cur=ev.length&&!ev[0][1]&&!(ev.length>1&&!ev[1][1])?m.t0:null;
    for(let [t,v] of ev){if(v&&cur===null)cur=t;else if(!v&&cur!==null){if(t>cur)out.push([cur,t]);cur=null}}
-   if(cur!==null)out.push([cur,m.t1]);m.iv.set(k,out)}
+   // abierta al final: hasta el fin de los datos, salvo que la señal ya no venga en los ficheros más nuevos (entonces, hasta el último que la traía)
+   if(cur!==null){let se=m.sigEnd.get(k),dEnd=Math.max(...m.sigEnd.values()),e=se>cur&&se<dEnd-H?se:m.t1;out.push([cur,e])}m.iv.set(k,out)}
   // línea de estado resultante (exclusiva, por prioridad)
   let cuts=new Set([m.t0,m.t1]);for(let k of STOPS.map(s=>s.k))for(let [a,b] of m.iv.get(k)||[]){cuts.add(a);cuts.add(b)}
   let ts=[...cuts].filter(t=>t>=m.t0&&t<=m.t1).sort((a,b)=>a-b),seg=[];
@@ -571,7 +592,10 @@ function alarmRank(ms,a,b){
 const MACHS=()=>[...DATA.machines.keys()].sort((a,b)=>{let i=ORDER.indexOf(a),j=ORDER.indexOf(b);return (i<0?99:i)-(j<0?99:j)||a.localeCompare(b)});
 function fillSelectors(){
  let days=new Set();for(let m of DATA.machines.values())for(let t=m.t0;t<m.t1;t+=8*H)days.add(dayKey(t));
- days=[...days].sort();let d=$('day'),old=d.value;d.innerHTML=days.map(k=>`<option value="${k}">${DIAS[new Date(dayStart(k)).getDay()].slice(0,3)} ${esDay(k)}</option>`).join('');
+ FOLDER.cargados=new Set(days);
+ // días que hay en DATOS_PARADAS pero no están cargados: salen en la lista y al elegirlos se descargan solos
+ if(FOLDER.man)for(let f of FOLDER.man)if(f.d0&&!/alarm/i.test(f.name))for(let k=f.d0;k<=f.d1;k=addDays(k,1))days.add(k);
+ days=[...days].sort();let d=$('day'),old=d.value;d.innerHTML=days.map(k=>`<option value="${k}">${DIAS[new Date(dayStart(k)).getDay()].slice(0,3)} ${esDay(k)}${FOLDER.cargados.has(k)?'':' ⤓'}</option>`).join('');
  if(days.includes(old))d.value=old;else d.value=days[days.length-1]||'';
  let ms=MACHS(),s=$('mach'),om=s.value==='MULTI'||!s.value?MULTI_PREV:s.value;
  let grp='';if(ms.length>1){grp='<option value="ALL">Todas</option>';
@@ -699,6 +723,7 @@ function render(){
  let AF=allFiles();$('files').innerHTML=(FOLDER.info?`<span class="fold ${FOLDER.ok?'':'bad'}">${FOLDER.info}</span>`:'')+(AF.length>4?`<span title="${AF.map(f=>f.name).join('\n')}">${AF.length} ficheros cargados${FOLDER.files.length&&FILES.length?` (${FOLDER.files.length} de la carpeta)`:''}</span>`:AF.map(f=>`<span>${f.name}</span>`).join(''));
  if(!DATA||!DATA.machines.size)return;
  let day=$('day').value,sh=$('shift').value,sel=$('mach').value,[a,b]=range(day,sh);OBJ_DAY=day;
+ if(FOLDER.man&&day&&!FOLDER.cargados.has(day)&&!FOLDER.extra.has(day)){FOLDER.extra.add(day);FOLDER.info=`📁 Descargando el ${esDay(day)} de DATOS_PARADAS…`;$('files').innerHTML=`<span class="fold">${FOLDER.info}</span>`;syncFolder(true)}
  let ms=sel==='ALL'?MACHS():sel.startsWith('L:')?MACHS().filter(m=>m.startsWith(sel.slice(2))):sel.startsWith('P:')?MACHS().filter(m=>(PORTICOS.find(p=>p.id===sel.slice(2))||{m:[]}).m.includes(m)):sel.startsWith('S:')?MACHS().filter(m=>selIds(sel).includes(m)):[sel];
  let sts=ms.map(id=>[id,stats(DATA.machines.get(id),a,b)]).filter(x=>x[1]);
  if(!sts.length){let cv=covText(day,sh),ok=shiftCov(day).filter(c=>c.has).map(c=>c.k);$('out').innerHTML=periodTitle(day,sh,sel,ms)+`<div class="card"><div class="tlbar">${periodBar(day,sh)}</div><div class="mapcov ${cv.cls}">${cv.t}${ok.length?` Turnos con datos: <b>${ok.join(', ')}</b>.`:''}</div></div>`;$('out').querySelectorAll('.mapsh').forEach(b=>b.onclick=()=>setShift(b.dataset.s));return}
@@ -5152,9 +5177,34 @@ document.addEventListener('mousemove',e=>{let t=e.target.closest('[data-tip]');i
  let x=e.clientX+12;if(x+tip.offsetWidth>innerWidth-8)x=e.clientX-tip.offsetWidth-12;tip.style.left=x+'px';tip.style.top=(e.clientY+14)+'px'});
 // ---------- sincronización con la carpeta DATOS_PARADAS (solo al abrir con INICIAR_PARADAS.bat) ----------
 const FOLDER_KEY='magParadasFolder';
+const DIAS_KEY='zltDiasCargados';
 async function syncFolder(force){
  if(location.protocol==='file:'||!FOLDER.on)return;
- try{let r=await fetch('/api/files'+(FOLDER.sig&&!force?'?sig='+encodeURIComponent(FOLDER.sig):''),{cache:'no-store'});let j=await r.json();if(!j.ok)throw new Error(j.error||'error');
+ try{let r=await fetch('/api/manifest'+(FOLDER.sig&&!force?'?sig='+encodeURIComponent(FOLDER.sig):''),{cache:'no-store'});
+  if(r.status===404)return syncFolderTodo();   // servidor antiguo
+  let j=await r.json();if(!j.ok)throw new Error(j.error||'error');
+  let hora=new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
+  if(j.unchanged){FOLDER.ok=true;FOLDER.info=FOLDER.info.replace(/comprobado \d\d:\d\d/,'comprobado '+hora);render();return}
+  // solo los ficheros de los últimos N días (contando desde el día más reciente con datos); 0 = todos
+  let last=j.files.reduce((m,f)=>f.d1>m?f.d1:m,''),desde=FOLDER.dias&&last?addDays(last,-FOLDER.dias):'';
+  FOLDER.man=j.files;
+  // + los ficheros de los días antiguos que se han pedido en «Día operativo» (el TN acaba a las 06:00 del día siguiente)
+  let want=j.files.filter(f=>!desde||!f.d1||f.d1>=desde||[...FOLDER.extra].some(k=>f.d0<=addDays(k,1)&&f.d1>=k));
+  let falta=want.filter(f=>!FOLDER.cache.has(f.k)),hechos=0;
+  if(falta.length){FOLDER.info=`📁 Descargando ${falta.length} fichero(s) de DATOS_PARADAS…`;render()}
+  // se descargan de 3 en 3; cada fichero se guarda en el navegador (no se vuelve a descargar mientras no cambie)
+  let cola=[...falta];const uno=async()=>{for(let f;(f=cola.shift());){let x=await fetch('/api/file?f=2&k='+f.k);if(!x.ok)throw new Error('fichero '+f.name);FOLDER.cache.set(f.k,await x.json());hechos++}};
+  await Promise.all([uno(),uno(),uno()]);
+  let keep=new Set(j.files.map(f=>f.k));for(let k of [...FOLDER.cache.keys()])if(!keep.has(k))FOLDER.cache.delete(k);
+  let nuevos=want.map(f=>FOLDER.cache.get(f.k)),cambio=nuevos.length!==FOLDER.files.length||nuevos.some((f,i)=>f!==FOLDER.files[i]);
+  FOLDER.sig=j.sig;FOLDER.files=nuevos;FOLDER.ok=true;
+  let fuera=j.files.length-want.length;
+  FOLDER.info=`📁 DATOS_PARADAS · ${want.length} fichero(s)`+(fuera?` · ${fuera} más antiguo(s) sin cargar: elige el día y se descarga (⤓), o «Datos: Todo»`:'')+` · comprobado ${hora}`+(j.errors&&j.errors.length?` · ${j.errors.length} con error`:'');
+  if(j.errors&&j.errors.length)console.warn(j.errors);
+  if(cambio)refresh();else render()}
+ catch(e){FOLDER.ok=false;FOLDER.sig=null;FOLDER.info='📁 No se pudo leer la carpeta ('+e.message+'). Se mantienen los datos actuales.';render()}}
+async function syncFolderTodo(){   // servidor anterior a la v28: descarga todos los ficheros de golpe
+ try{let r=await fetch('/api/files'+(FOLDER.sig?'?sig='+encodeURIComponent(FOLDER.sig):''),{cache:'no-store'});let j=await r.json();if(!j.ok)throw new Error(j.error||'error');
   let hora=new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
   FOLDER.ok=true;FOLDER.info=`📁 DATOS_PARADAS · ${j.count} fichero(s) · comprobado ${hora}`+(j.errors&&j.errors.length?` · ${j.errors.length} con error`:'');
   if(!j.unchanged){FOLDER.sig=j.sig;FOLDER.files=j.files;if(j.errors&&j.errors.length)console.warn(j.errors);refresh()}else render()}
@@ -5162,6 +5212,9 @@ async function syncFolder(force){
 if(location.protocol!=='file:'){
  try{FOLDER.on=localStorage.getItem(FOLDER_KEY)!=='0'}catch(e){}
  let bt=$('folderToggle');bt.style.display='';
+ try{let v=localStorage.getItem(DIAS_KEY);if(v!==null&&['0','7','14','31'].includes(v))FOLDER.dias=+v}catch(e){}
+ $('diasL').style.display='';$('dias').value=String(FOLDER.dias);
+ $('dias').onchange=()=>{FOLDER.dias=+$('dias').value;try{localStorage.setItem(DIAS_KEY,String(FOLDER.dias))}catch(e){}FOLDER.sig=null;syncFolder(true)};
  const lab=()=>{bt.textContent=FOLDER.on?'Pausar carpeta':'Activar carpeta';bt.className=FOLDER.on?'':'gold'};lab();
  bt.onclick=()=>{FOLDER.on=!FOLDER.on;try{localStorage.setItem(FOLDER_KEY,FOLDER.on?'1':'0')}catch(e){}lab();
   if(FOLDER.on){FOLDER.sig=null;syncFolder(true)}else{FOLDER.info='📁 Carpeta pausada: no se leen ficheros nuevos.';FOLDER.ok=false;render()}};
