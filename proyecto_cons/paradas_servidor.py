@@ -17,7 +17,7 @@ VERSION RED: escucha en 0.0.0.0:8081, accesible desde otros PCs de la red de pla
   se guardan en ADMIN/objetivos.json con historial y la app los usa para OEE, Rendimiento y Diagnóstico.
 - Versión: lista VERSIONES (más abajo). La web la enseña en el menú lateral y al hacer clic abre el registro de cambios.
 """
-import io, json, socket, sys, threading, webbrowser, zipfile
+import gzip, io, json, socket, sys, threading, webbrowser, zipfile
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
@@ -92,6 +92,20 @@ def collect(known_sig=None):
     byname={}
     for f in files: byname[f['name']]=f
     return {'ok':True,'sig':sig,'folder':str(FOLDER),'count':len(byname),'files':list(byname.values()),'errors':errors}
+
+# Respuesta de /api/files preparada UNA vez por cada estado de la carpeta y comprimida (gzip): con varios usuarios
+# no se repite el trabajo y por la red viajan ~16 veces menos datos (76 MB -> 4,7 MB con 6 exports de LEGATO).
+_files_resp={'sig':None,'gz':None}
+_files_lock=threading.Lock()
+def files_gz(known_sig=None):
+    """Devuelve (cuerpo_pequeño, None) si no hay cambios o hay error, o (None, bytes_gzip) con todos los ficheros."""
+    with _files_lock:                     # si llegan 3 a la vez, el primero prepara y los otros reutilizan
+        body=collect(known_sig)
+        if body.get('unchanged') or not body.get('ok'): return body,None
+        if _files_resp['sig']!=body['sig']:
+            raw=json.dumps(body,ensure_ascii=False,separators=(',',':')).encode('utf-8')
+            _files_resp['gz']=gzip.compress(raw,5); _files_resp['sig']=body['sig']; del raw
+        return None,_files_resp['gz']
 
 
 # ======================= USUARIOS, SESIONES Y REGISTRO =======================
@@ -180,6 +194,10 @@ APP_NOMBRE='ZLT Report'; APP_SUB='Aluminio 5NP'
 # ---------------------------- versión y registro de cambios ----------------------------
 # Al hacer un cambio: añade una entrada ARRIBA del todo con el número siguiente. La web muestra la primera.
 VERSIONES=[
+ ('27','17/12/2026','Web más rápida con varios usuarios',[
+   'Los datos de LEGATO viajan comprimidos: al abrir la web se descargan unas 16 veces menos datos (76 MB → 4,7 MB con 6 exports).',
+   'El servidor prepara esos datos una sola vez y los comparte entre todos los usuarios conectados.',
+   'El navegador guarda la página y los mapas 3D: a partir de la segunda visita solo comprueba si han cambiado.']),
  ('26','11/12/2026','MAG 1056: estados en inglés',[
    'Los estados de la MAG 1056 (Flt, ProtAreaOpn, ModMan, CycStp, Starved, EStop, Blocked) se vuelven a leer en los exports nuevos de LEGATO, que ponen delante el nombre de la máquina ("GGH_MAG1056: Flt").',
    'Antes se descartaban: la 1056 salía trabajando aunque estuviera parada, o se quedaba pintado hasta el final el último estado de un export antiguo.',
@@ -690,11 +708,30 @@ class Handler(BaseHTTPRequestHandler):
     sys_version=''
     def ip(self): return self.client_address[0]
     def local(self): return self.ip() in ('127.0.0.1','::1')
-    def send(self,payload,mime,code=200,headers=()):
-        self.send_response(code);self.send_header('Content-Type',mime);self.send_header('Cache-Control','no-store')
+    def gzip_ok(self): return 'gzip' in (self.headers.get('Accept-Encoding') or '').lower()
+    def send(self,payload,mime,code=200,headers=(),cache='no-store',gz=None):
+        """Envía la respuesta. Textos grandes van comprimidos (gzip) si el navegador lo acepta (todos lo hacen).
+        gz: el payload ya comprimido (se usa tal cual)."""
+        enc=None
+        if gz is not None:
+            if self.gzip_ok(): payload,enc=gz,'gzip'
+            else: payload=gzip.decompress(gz)
+        elif len(payload)>2048 and self.gzip_ok() and mime.split(';')[0] in ('text/html','application/json','text/csv','text/plain'):
+            payload,enc=gzip.compress(payload,5),'gzip'
+        self.send_response(code);self.send_header('Content-Type',mime);self.send_header('Cache-Control',cache)
         self.send_header('X-Frame-Options','SAMEORIGIN');self.send_header('X-Content-Type-Options','nosniff')
+        if enc: self.send_header('Content-Encoding',enc)
+        if enc or gz is not None or mime.startswith(('text/','application/json')): self.send_header('Vary','Accept-Encoding')
         for k,v in headers: self.send_header(k,v)
         self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload)
+    def send_etag(self,payload,mime):
+        """Páginas grandes (app, 3D, logo): el navegador las guarda y solo pregunta si han cambiado.
+        Si no han cambiado responde 304 (sin contenido) y el navegador usa su copia."""
+        etag='"'+hashlib.sha1(payload).hexdigest()[:20]+'"'
+        if etag in (self.headers.get('If-None-Match') or ''):
+            self.send_response(304);self.send_header('ETag',etag);self.send_header('Cache-Control','private, no-cache')
+            self.send_header('Vary','Accept-Encoding');self.end_headers();return
+        self.send(payload,mime,cache='private, no-cache',headers=[('ETag',etag)])
     def js(self,obj,code=200): self.send(json.dumps(obj,ensure_ascii=False,separators=(',',':')).encode('utf-8'),'application/json; charset=utf-8',code)
     def go(self,loc,headers=()):
         self.send_response(303);self.send_header('Location',loc);self.send_header('Content-Length','0')
@@ -736,12 +773,12 @@ class Handler(BaseHTTPRequestHandler):
     # ----------------------------- GET -----------------------------
     def do_GET(self):
         url=urlsplit(self.path); p=url.path
-        if p=='/logo.png': return self.send(LOGO_PNG,'image/png')
+        if p=='/logo.png': return self.send_etag(LOGO_PNG,'image/png')
         if p.startswith('/fondo/'):
             f=next((f for k,f,t in FONDOS if k==p[7:]),None)
             if not f or not (ROOT/f).exists(): return self.send_error(404)
             raw=(ROOT/f).read_text(encoding='utf-8'); i=raw.find('</head>')
-            return self.send((raw[:i]+FONDO_CSS+raw[i:] if i>=0 else FONDO_CSS+raw).encode('utf-8'),'text/html; charset=utf-8')
+            return self.send_etag((raw[:i]+FONDO_CSS+raw[i:] if i>=0 else FONDO_CSS+raw).encode('utf-8'),'text/html; charset=utf-8')
         if not USERS:                                   # primer arranque: crear administrador
             if p=='/primer-arranque' and self.local(): return self.send(setup_page(),'text/html; charset=utf-8')
             if self.local(): return self.go('/primer-arranque')
@@ -769,8 +806,9 @@ class Handler(BaseHTTPRequestHandler):
         if p=='/api/objetivos': return self.js({'ok':True,'obj':objetivos()})
         if p=='/api/files':
             sig=parse_qs(url.query).get('sig',[None])[0]
-            try: body=collect(sig)
-            except Exception as e: body={'ok':False,'error':str(e)}
+            try: body,gz=files_gz(sig)
+            except Exception as e: body,gz={'ok':False,'error':str(e)},None
+            if gz is not None: return self.send(b'','application/json; charset=utf-8',gz=gz)
             return self.js(body)
         if p=='/vista':                                 # administrador: ver la web como un usuario (cliente) y volver
             if u['rol']!='admin': return self.go('/')
@@ -779,9 +817,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.go('/#res',[('Set-Cookie',f'{VISTA_C}={"cliente" if cli else "x"}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESION_MAX if cli else 0}')])
         if p in ('/','/index.html'):
             if u['rol']=='admin' and self.vista_cliente(): u=dict(u,rol='cliente',como=True)
-            return self.send(app_html(u).encode('utf-8'),'text/html; charset=utf-8')
+            return self.send_etag(app_html(u).encode('utf-8'),'text/html; charset=utf-8')
         if p.startswith('/3d/') and p[4:] in H3D and (ROOT/H3D[p[4:]][0]).exists():
-            return self.send((ROOT/H3D[p[4:]][0]).read_bytes(),'text/html; charset=utf-8')
+            return self.send_etag((ROOT/H3D[p[4:]][0]).read_bytes(),'text/html; charset=utf-8')
         if p.startswith('/admin') or p.startswith('/api/admin/'):
             if u['rol']!='admin':
                 return self.js({'ok':False,'error':'Solo administradores'},403) if p.startswith('/api/') else self.send(page('Sin permiso',shell(u,'','Administración','Sin permiso','<div class="card">Esta página es solo para administradores.</div>')),'text/html; charset=utf-8',403)
